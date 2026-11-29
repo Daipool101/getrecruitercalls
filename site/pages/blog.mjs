@@ -4,8 +4,9 @@ import { RELATED, guideLinks } from "../guides.mjs";
 
 const PUBLISHED = "2026-11-19";
 
-function article({ path, title, h1, description, keywords, tag, readMins, intro, tldr, content, faqs = [], published = PUBLISHED, shown = "19 Nov 2026" }) {
+function article({ path, title, h1, description, keywords, tag, readMins, intro, tldr, content, faqs = [], published = PUBLISHED, shown = "19 Nov 2026", modified, modifiedShown }) {
   const PUBLISHED_AT = published;
+  const MODIFIED_AT = modified || published;
   const crumbs = [{ name: "Home", path: "/" }, { name: "Guides", path: "/blog/" }, { name: h1, path }];
   const body = `
 <section class="page-hero">
@@ -14,7 +15,7 @@ function article({ path, title, h1, description, keywords, tag, readMins, intro,
     <span class="eyebrow">${esc(tag)}</span>
     <h1>${esc(h1)}</h1>
     <p class="lead">${intro}</p>
-    <p class="article-meta">By <a href="/about/" class="inherit">the ${esc(SITE.name)} team</a> · Updated <time datetime="${PUBLISHED_AT}">${shown}</time> · ${readMins} min read</p>
+    <p class="article-meta">By <a href="/about/" class="inherit">the ${esc(SITE.name)} team</a> · Updated <time datetime="${MODIFIED_AT}">${modifiedShown || shown}</time> · ${readMins} min read</p>
   </div>
 </section>
 <section class="section">
@@ -26,16 +27,16 @@ function article({ path, title, h1, description, keywords, tag, readMins, intro,
       ${RELATED[path] ? guideLinks(RELATED[path], { heading: "Related guides", cls: "related" }) : ""}
     </article>
     <aside>
-      ${leadForm({ heading: "Want us to do it for you?", sub: "Share your Naukri profile or resume. We’ll reply within 24 hours.", compact: true })}
+      ${leadForm({ heading: "Want us to do it for you?", sub: "Upload your resume. We’ll reply on WhatsApp within 24 hours.", compact: true })}
     </aside>
   </div>
 </section>
 ${ctaBand()}`;
   return {
-    path, title, description, keywords, body, ogType: "article", published: PUBLISHED_AT, modified: PUBLISHED_AT, priority: 0.8,
+    path, title, description, keywords, body, ogType: "article", published: PUBLISHED_AT, modified: MODIFIED_AT, priority: 0.8,
     _card: { tag, h1, description, readMins },
     schema: [
-      articleSchema({ title: h1, description, path, published: PUBLISHED_AT, modified: PUBLISHED_AT }),
+      articleSchema({ title: h1, description, path, published: PUBLISHED_AT, modified: MODIFIED_AT }),
       breadcrumbSchema(crumbs),
       ...(faqs.length ? [faqSchema(faqs)] : []),
     ],
@@ -291,16 +292,27 @@ const atsResume = article({
   title: "ATS-Friendly Resume Format for India (2026 Guide)",
   h1: "ATS-Friendly Resume Format: The Complete Guide for Indian Job Seekers",
   description:
-    "What an ATS-friendly resume is, the best format, sections, fonts and file type, and the mistakes that get Indian job seekers rejected.",
-  keywords: "ats friendly resume, ats friendly resume format, ats resume india, resume format for naukri, best resume format 2026, resume for freshers",
+    "ATS-friendly resume format for India: structure, fonts, file type, a free template and the India-specific mistakes (photo, DOB, declaration) to remove.",
+  keywords: "ats friendly resume, ats friendly resume format, ats resume india, resume format for naukri, best resume format 2026, resume for freshers, ats resume template, resume declaration india",
   tag: "Resume guide",
-  readMins: 8,
-  intro: "Before a recruiter reads your resume, software often does. Here’s how to format your resume so applicant tracking systems read it correctly, and recruiters want to call you.",
-  tldr: `<p>An ATS-friendly resume uses a <strong>single-column layout</strong>, <strong>standard section headings</strong> (Summary, Skills, Experience, Education), <strong>simple fonts</strong>, <strong>no tables, images, icons or text boxes</strong>, <strong>keywords from the job description</strong>, and is saved as <strong>DOCX or text-based PDF</strong>. Keep it to 1 page (freshers) or 2 pages (experienced).</p>`,
+  readMins: 11,
+  modified: "2026-11-30",
+  modifiedShown: "30 Nov 2026",
+  intro: "Before a recruiter reads your resume, software often does. Here’s how to format your resume so applicant tracking systems read it correctly, the Indian resume habits that quietly hurt you, and a plain template you can copy today.",
+  tldr: `<p>An ATS-friendly resume uses a <strong>single-column layout</strong>, <strong>standard section headings</strong> (Summary, Skills, Experience, Education), <strong>simple fonts</strong>, <strong>no tables, images, icons or text boxes</strong>, <strong>keywords from the job description</strong>, and is saved as <strong>DOCX or text-based PDF</strong>. For Indian private-sector jobs, also <strong>remove the photo, date of birth, father’s name, marital status and the “Declaration”</strong> line. Keep it to 1 page (freshers) or 2 pages (experienced).</p>`,
   content: `
 <h2>What is an ATS?</h2>
 <p>An Applicant Tracking System (ATS) is software that companies and job portals use to collect, store, parse and search resumes. When you upload a resume, the ATS extracts your name, contact details, titles, skills and experience into a database. Recruiters then search that database with keywords, very similar to how they search Naukri.</p>
 <p>If the ATS can’t read your resume properly, your details may be scrambled or missing, and you won’t show up in searches even if you’re a perfect fit.</p>
+
+<h2>Where your resume gets read in India</h2>
+<p>An Indian job seeker’s resume is usually read by software in three places:</p>
+<ul>
+  <li><strong>Job portals like Naukri:</strong> your resume is stored with your profile, and recruiters can open or download it. Recruiter search tools can match keywords in your resume as well as in your profile fields.</li>
+  <li><strong>Company career sites:</strong> many large employers and IT services companies collect applications through an ATS such as Workday, SAP SuccessFactors, Oracle Taleo, Darwinbox or Zoho Recruit. These parse your file into fields before anyone reads it.</li>
+  <li><strong>Recruitment agencies and consultants:</strong> they forward your resume and often re-upload it into their own systems.</li>
+</ul>
+<p>The format below works for all three. One file, read correctly everywhere.</p>
 
 <h2>The best ATS-friendly resume structure</h2>
 <ol>
@@ -312,6 +324,31 @@ const atsResume = article({
   <li><strong>Education:</strong> degree, institute, year (and score if strong).</li>
   <li><strong>Certifications:</strong> relevant ones only.</li>
 </ol>
+
+<h2>A plain ATS resume template you can copy</h2>
+<p>Paste this into Word or Google Docs, keep the headings as they are, and replace the brackets with your details. No tables, no columns, nothing for the software to trip over.</p>
+<div class="example">
+<b>[FULL NAME]</b><br>
+[Target role] | [City] | [Phone] | [Email] | [LinkedIn URL]<br><br>
+<b>PROFESSIONAL SUMMARY</b><br>
+[Target role] with [X] years in [domain/industry]. Skilled in [3-5 core skills or tools]. [One result with a number]. Looking for a [next role] role.<br><br>
+<b>SKILLS</b><br>
+Tools: [e.g. SQL, Power BI, Excel]<br>
+Domain: [e.g. BFSI, e-commerce, SaaS]<br>
+Other: [e.g. Stakeholder management, Agile]<br><br>
+<b>WORK EXPERIENCE</b><br>
+[Job title], [Company], [City] | [Mon YYYY] to [Mon YYYY or Present]<br>
+- [Action verb] + [what you did] + [result with a number]<br>
+- [Action verb] + [what you did] + [result with a number]<br><br>
+<b>PROJECTS</b> (freshers and tech roles)<br>
+[Project name] | [Tools used]<br>
+- [What it does and your result]<br><br>
+<b>EDUCATION</b><br>
+[Degree], [Institute], [Year] | [Score if strong]<br><br>
+<b>CERTIFICATIONS</b><br>
+[Certificate], [Issuer], [Year]
+</div>
+<p class="note-small">Freshers: put Projects and Education above Work Experience (internships go under Work Experience).</p>
 
 <h2>Formatting rules that keep ATS happy</h2>
 <table>
@@ -327,6 +364,25 @@ const atsResume = article({
   </tbody>
 </table>
 
+<h2>Indian resume habits to drop (for private-sector jobs)</h2>
+<p>Many resumes in India still follow an older biodata style. These lines take up space, add nothing a recruiter searches for, and some can even confuse the software:</p>
+<table>
+  <thead><tr><th>Remove</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Photo</td><td>Not needed for most private jobs, and images can break parsing. Add one only if the employer asks.</td></tr>
+    <tr><td>Date of birth, age, gender, marital status, religion, father’s name</td><td>Not used to shortlist, and they push your skills further down the page.</td></tr>
+    <tr><td>Full home address and passport number</td><td>City is enough. Never share ID numbers on a resume.</td></tr>
+    <tr><td>“Career Objective: To work in a challenging environment…”</td><td>Generic, with zero keywords. Replace it with a 3-line Professional Summary.</td></tr>
+    <tr><td>“Declaration: I hereby declare that the above information is true…” with place, date and signature</td><td>A biodata habit. It adds nothing for the recruiter or the ATS.</td></tr>
+    <tr><td>Long hobby lists (“reading, music, cricket”)</td><td>Keep only if directly relevant to the role.</td></tr>
+    <tr><td>Current and expected CTC</td><td>Share it on your Naukri profile or when the recruiter asks, not in the resume file.</td></tr>
+  </tbody>
+</table>
+<p class="note-small">Applying for a government or PSU job? Follow that employer’s format exactly. Some of them do ask for these details.</p>
+
+<h2>Canva and “designer” templates: are they ATS-friendly?</h2>
+<p>Most colourful two-column templates are not. They look great to a person, but the software often reads the columns in the wrong order, skips text inside shapes, and ignores icons. If you love a design, keep it for sharing by hand, and upload a plain single-column version on Naukri and career sites.</p>
+
 <h2>How to add the right keywords</h2>
 <ol>
   <li>Collect 5-10 job descriptions for your target role.</li>
@@ -339,6 +395,10 @@ const atsResume = article({
 <p>Recruiters shortlist on impact. Use the pattern <em>Action verb + what you did + result with a number</em>:</p>
 <div class="example"><b>Before:</b> Responsible for handling customer complaints.</div>
 <div class="example"><b>After:</b> Resolved 60+ customer escalations per week, improving CSAT from 81% to 92% in 6 months.</div>
+<div class="example"><b>Before:</b> Worked on SQL queries and reports.</div>
+<div class="example"><b>After:</b> Built 15 SQL and Power BI reports for the sales team, cutting weekly reporting time from 6 hours to 1.</div>
+<div class="example"><b>Before (fresher):</b> Did a project on a website.</div>
+<div class="example"><b>After (fresher):</b> Built a college event registration site in React and Firebase, used by 400+ students in its first week.</div>
 
 <h2>Resume length</h2>
 <ul>
@@ -347,19 +407,31 @@ const atsResume = article({
   <li><strong>Senior leaders:</strong> 2 pages, focused on the last 10-12 years.</li>
 </ul>
 
+<h2>Test your resume in 2 minutes</h2>
+<ol>
+  <li><strong>The copy test:</strong> open your PDF, press Ctrl+A, copy, and paste into Notepad. If the text comes out jumbled, in the wrong order or missing, the ATS will see the same mess.</li>
+  <li><strong>The keyword test:</strong> press Ctrl+F and search for the 5 skills that repeat most in your target job ads. Each should appear at least once, ideally in both Skills and Experience.</li>
+  <li><strong>The match test:</strong> compare your resume headline, skills and latest job title with your Naukri profile. They should tell the same story (see <a href="/blog/naukri-profile-optimization-tips/">Naukri profile tips</a>).</li>
+</ol>
+
 <h2>Final checklist before you upload</h2>
 <ul>
   <li>File name: <code>Firstname-Lastname-Target-Role-Resume.pdf</code></li>
+  <li>Text-based PDF or DOCX, under 2 MB</li>
   <li>Contact details correct and clickable</li>
   <li>Keywords match your target role and your Naukri profile</li>
+  <li>No photo, DOB, declaration or objective line (private-sector jobs)</li>
   <li>No spelling mistakes; dates consistent</li>
-  <li>Opens correctly when you copy-paste the text into a plain notepad (a quick ATS test)</li>
+  <li>Passes the copy test above</li>
 </ul>
 <p>Need a recruiter-ready resume written for you? <a href="/resume-optimization/">See our resume optimization service</a>.</p>
 `,
   faqs: [
     { q: "Is PDF or Word better for ATS?", a: "<p>Both work with most modern systems, as long as the PDF is text-based (not scanned). If a portal specifically asks for Word, upload DOCX.</p>" },
     { q: "Should I put a photo on my resume in India?", a: "<p>It’s not required for most private-sector roles, and photos can cause parsing issues. Leave it out unless the employer specifically asks for one.</p>" },
+    { q: "Should I write a declaration at the end of my resume?", a: "<p>Not for private-sector jobs. “I hereby declare…” with a signature is an old biodata habit that adds nothing for recruiters or software. Government and PSU applications may ask for one, so follow their format.</p>" },
+    { q: "Are Canva resumes ATS-friendly?", a: "<p>Most designer templates with columns, icons and shapes are not read well by ATS software. Use a plain single-column version for Naukri and career sites.</p>" },
+    { q: "Is a 2-page resume okay?", a: "<p>Yes, if you have more than about 5 years of relevant experience. Freshers and early-career candidates should keep it to 1 page.</p>" },
   ],
 });
 
