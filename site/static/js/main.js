@@ -167,7 +167,10 @@
               if (window.gtag) {
                 var planSel = el.plan && el.plan.value;
                 var price = planSel === "done-for-you" ? 8999 : 5999;
-                window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", form_page: location.pathname });
+                // referral_code: what the visitor typed / what ?ref= pre-filled (a first name like JOHN). Register
+                // plan, lead_source and referral_code as custom dimensions in GA4 to see them in reports.
+                var refCode = el.referral ? el.referral.value.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 20) : "";
+                window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", form_page: location.pathname });
               }
             } catch (x) {}
             form.innerHTML =
