@@ -12,6 +12,7 @@ const LOCAL = /127\.0\.0\.1|localhost/.test(BASE);
 if (!LOCAL && !PAGES_ONLY) { console.error("Refusing to POST test leads to a live site. Use --pages-only for live."); process.exit(1); }
 
 const PDF = new Uint8Array([...new TextEncoder().encode("%PDF-1.4\n"), ...new Uint8Array(300_000).fill(65), ...new TextEncoder().encode("\n%%EOF")]);
+const SMALL_PDF = new Uint8Array([...new TextEncoder().encode("%PDF-1.4\n"), ...new Uint8Array(2000).fill(65), ...new TextEncoder().encode("\n%%EOF")]);
 const stats = {};
 const rec = (type, ms, status) => {
   const s = (stats[type] ||= { ms: [], codes: {} });
@@ -46,9 +47,9 @@ async function visitor(i) {
     const fd = new FormData();
     const phone = "7" + String(100000000 + i).slice(-9);
     Object.entries({ name: `Load Visitor ${i}`, phone, email: `load${i}@example.com`, naukri_login: `load${i}@example.com`,
-      plan: i % 8 === 0 ? "done-for-you" : "makeover", experience: "1-3 yrs", source_page: "/", referral: ref ? "LOADREF" : "" })
+      plan: i % 8 === 0 ? "done-for-you" : "makeover", experience: "1-3 yrs", target_role: "Data Analyst", source_page: "/", referral: ref ? "LOADREF" : "" })
       .forEach(([k, v]) => fd.append(k, v));
-    if (i % 8 === 0) fd.append("resume", new Blob([PDF], { type: "application/pdf" }), `cv-${i}.pdf`);
+    fd.append("resume", new Blob([i % 8 === 0 ? PDF : SMALL_PDF], { type: "application/pdf" }), `cv-${i}.pdf`);
     await timed(i % 8 === 0 ? "api lead + 300KB resume" : "api lead", `${BASE}/api/lead`, { method: "POST", headers: { ...h, Accept: "application/json" }, body: fd });
   }
 }

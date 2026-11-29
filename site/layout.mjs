@@ -169,7 +169,7 @@ export function leadForm({ heading = "Get shortlisted on Naukri", sub = "Takes 6
   <div class="field">
     <span class="label" id="${id("resume")}-l">Upload your resume <span class="opt">(PDF or Word, max 2 MB)</span></span>
     <label class="file-drop" for="${id("resume")}">
-      <input id="${id("resume")}" name="resume" type="file" aria-labelledby="${id("resume")}-l" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <input id="${id("resume")}" name="resume" type="file" required aria-labelledby="${id("resume")}-l" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
       <span class="file-btn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></span>
       <span class="file-text"><b>Choose file</b><span class="file-name"></span><span class="file-hint">From your phone or computer</span></span>
     </label>
@@ -188,16 +188,19 @@ export function leadForm({ heading = "Get shortlisted on Naukri", sub = "Takes 6
       </select>
     </div>
     <div class="field">
-      <label for="${id("plan")}">Plan</label>
-      <select id="${id("plan")}" name="plan" required>
-        ${PLANS.map((p) => `<option value="${p.id}"${p.id === (plan || PLANS[0].id) ? " selected" : ""}>${esc(p.name)} · ${inr(p.price)}</option>`).join("")}
-      </select>
+      <label for="${id("role")}">Target job role</label>
+      <input id="${id("role")}" name="target_role" type="text" required minlength="2" maxlength="120" placeholder="e.g. Data Analyst">
     </div>
   </div>
-  <div class="field">
-    <label for="${id("role")}">Target job role <span class="opt">(optional)</span></label>
-    <input id="${id("role")}" name="target_role" type="text" maxlength="120" placeholder="e.g. Data Analyst, Sales Manager">
-  </div>
+  <fieldset class="field plan-pick">
+    <legend class="label">Choose your plan</legend>
+    <div class="plan-opts">
+      ${PLANS.map((p) => `<label class="plan-opt">
+        <input type="radio" name="plan" value="${p.id}"${p.id === (plan || PLANS[0].id) ? " checked" : ""}>
+        <span class="po-body"><span class="po-name">${esc(p.name)}</span><span class="po-price">${inr(p.price)}</span><span class="po-note">${p.id === "done-for-you" ? "Makeover + we apply for 1 month" : "Naukri profile + ATS resume"}</span></span>
+      </label>`).join("")}
+    </div>
+  </fieldset>
   <div class="field ref-field">
     <label for="${id("ref")}">Referred by someone? <span class="opt">(optional)</span></label>
     <input id="${id("ref")}" name="referral" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Referral code or friend’s name" data-ref-input>

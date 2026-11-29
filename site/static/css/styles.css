@@ -1009,3 +1009,21 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 }
 
 .price-note { text-align: center; max-width: 40em; margin: 22px auto 0; }
+
+/* Plan picker (lead form): two tappable cards instead of a dropdown, so the full name + price is always visible. */
+.plan-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+.plan-pick legend { padding: 0; margin-bottom: 6px; }
+.plan-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.plan-opt { position: relative; display: block; cursor: pointer; }
+.plan-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.po-body { display: grid; gap: 2px; height: 100%; padding: 12px 14px 12px 40px; border: 1.5px solid #D6DEEC; border-radius: 12px; background: #F7F9FC; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; position: relative; }
+.po-body::before { content: ""; position: absolute; left: 14px; top: 15px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9AA9C6; background: #fff; box-sizing: border-box; }
+.po-name { font-weight: 700; font-size: .92rem; color: var(--m-navy); line-height: 1.3; }
+.po-price { font-weight: 800; font-size: 1.15rem; color: var(--m-navy); }
+.po-note { font-size: .78rem; color: var(--muted); line-height: 1.35; }
+.plan-opt:hover .po-body { border-color: #9DB4EE; }
+.plan-opt input:checked + .po-body { border-color: var(--m-blue); background: #EEF3FF; box-shadow: 0 0 0 3px rgba(42,91,240,.14); }
+.plan-opt input:checked + .po-body::before { border: 5px solid var(--m-blue); }
+.plan-opt input:checked + .po-body .po-price { color: #1F48D1; }
+.plan-opt input:focus-visible + .po-body { outline: 3px solid rgba(42,91,240,.45); outline-offset: 2px; }
+@media (max-width: 360px) { .plan-opts { grid-template-columns: 1fr; } }

@@ -568,10 +568,11 @@ function validate(lead, hasResume) {
   if (lead.name.length < 2) errors.push("Please enter your full name.");
   if (!indianMobile(lead.phone)) errors.push("Please enter a valid 10-digit Indian mobile number.");
   if (!EMAIL_RE.test(lead.email)) errors.push("Please enter a valid email address.");
-  if (!hasResume && !lead.naukri_login) errors.push("Please upload your resume or enter your Naukri login email / mobile.");
+  if (!hasResume) errors.push("Please upload your resume (PDF or Word).");
   if (lead.naukri_login && !EMAIL_RE.test(lead.naukri_login) && !indianMobile(lead.naukri_login))
     errors.push("Naukri login should be the email or mobile number you use on Naukri.");
   if (lead.experience && !EXPERIENCE_OPTIONS.includes(lead.experience)) errors.push("Please choose your experience from the list.");
+  if (lead.target_role.length < 2) errors.push("Please enter the job role you are targeting.");
   if (!Object.prototype.hasOwnProperty.call(PLANS, lead.plan)) errors.push("Please choose a plan: Profile Makeover or Done-For-You Job Search.");
   return errors;
 }

@@ -65,7 +65,9 @@ if (!READONLY) {
   // Every test lead gets its own mobile number (the 10-minute duplicate guard would otherwise merge them).
   let seq = 0;
   const uniqPhone = () => "9" + String(Date.now() % 1e6).padStart(6, "0") + String(seq++ % 1000).padStart(3, "0");
-  const post = (fields, { file, headers = {} } = {}) => {
+  const DEFAULT_RESUME = { bytes: PDF, name: "Test Resume.pdf" };
+  // Resume is required on every lead: attached by default, pass { file: null } to test without it.
+  const post = (fields, { file = DEFAULT_RESUME, headers = {} } = {}) => {
     const fd = new FormData();
     if (fields.phone === "+91 98765 43210") fields = { ...fields, phone: uniqPhone() };
     for (const [k, v] of Object.entries(fields)) fd.append(k, v);
@@ -91,9 +93,17 @@ if (!READONLY) {
   r = await post({ ...valid, email: "nope" });
   ok(r.status === 422, "invalid email rejected");
 
+  r = await post(valid, { file: null });
+  j = await r.json();
+  ok(r.status === 422 && /upload your resume/.test(j.error), "lead without a resume rejected");
+
+  r = await post({ ...valid, target_role: "" });
+  j = await r.json();
+  ok(r.status === 422 && /job role/.test(j.error), "lead without a target job role rejected");
+
   r = await post({ ...valid, naukri_login: "" });
   j = await r.json();
-  ok(r.status === 422 && /upload your resume or enter your Naukri login/.test(j.error), "missing resume and Naukri login rejected");
+  ok(r.status === 200 && j.ok, "Naukri login is optional when the resume is uploaded");
 
   r = await post({ ...valid, naukri_login: "not a login" });
   ok(r.status === 422, "invalid Naukri login rejected");
@@ -121,6 +131,7 @@ if (!READONLY) {
   // No-JS fallback: plain multipart form post -> 303 redirect to /thank-you/
   const fd = new FormData();
   for (const [k, v] of Object.entries({ ...valid, name: "No JS Candidate" })) fd.append(k, v);
+  fd.append("resume", new Blob([PDF], { type: "application/pdf" }), "No JS Resume.pdf");
   r = await fetch(BASE + "/api/lead", { method: "POST", redirect: "manual", body: fd });
   ok(r.status === 303 && (r.headers.get("location") || "").endsWith("/thank-you/"), "no-JS form post redirects to /thank-you/");
 

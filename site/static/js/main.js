@@ -83,7 +83,8 @@
   var forms = document.querySelectorAll("[data-lead-form]");
   function selectPlan(plan) {
     Array.prototype.forEach.call(forms, function (f) {
-      if (f.elements.plan && Array.prototype.some.call(f.elements.plan.options, function (o) { return o.value === plan; })) f.elements.plan.value = plan;
+      var r = f.querySelector('input[name="plan"][value="' + String(plan).replace(/[^a-z-]/g, "") + '"]');
+      if (r) r.checked = true;
     });
   }
   if (params.get("plan")) selectPlan(params.get("plan"));
@@ -147,11 +148,12 @@
       if (el.name.value.trim().length < 2) return setError("Please enter your full name.", el.name);
       if (!/^[6-9]\d{9}$/.test(phoneDigits)) return setError("Please enter a valid 10-digit mobile number.", el.phone);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(el.email.value.trim())) return setError("Please enter a valid email address.", el.email);
+      if (fileErr === null) return setError("Please upload your resume (PDF or Word).", fileInput);
       if (fileErr) return setError(fileErr, fileInput);
-      if (!login && fileErr === null) return setError("Please upload your resume or enter your Naukri login email / mobile.", fileInput);
       if (login && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login) && !/^(\+?91)?[6-9]\d{9}$/.test(login.replace(/[\s-]/g, "")))
         return setError("Naukri login should be the email or mobile number you use on Naukri.", el.naukri_login);
       if (!el.experience.value) return setError("Please select your experience.", el.experience);
+      if (el.target_role.value.trim().length < 2) return setError("Please enter the job role you are targeting.", el.target_role);
 
       button.disabled = true;
       var label = button.innerHTML;

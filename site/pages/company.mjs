@@ -95,7 +95,7 @@ const contactCrumbs = [{ name: "Home", path: "/" }, { name: "Contact", path: "/c
 const CONTACT_FAQS = [
   { q: "How quickly will you reply?", a: "<p>Within 24 hours on WhatsApp, usually much sooner during working hours. Keep your phone handy after you submit the form.</p>" },
   { q: "Do I pay now?", a: "<p>No. Filling the form doesn’t charge anything. We first confirm your plan, target role and cities on WhatsApp, then share the payment details. Work starts once payment is received.</p>" },
-  { q: "What if I don’t have my resume handy?", a: "<p>You can send just your Naukri login email or mobile now, and share the resume later on WhatsApp.</p>" },
+  { q: "What if I don’t have my resume handy?", a: "<p>We need your current resume to start. Even an old one is fine. You can download it from your Naukri profile (Resume section) on your phone and upload it here.</p>" },
   { q: "Is my information safe?", a: "<p>Yes. We use your details only to provide the service, never sell them, and never ask for your password on this website. See our <a href=\"/privacy-policy/\">Privacy Policy</a>.</p>" },
 ];
 
