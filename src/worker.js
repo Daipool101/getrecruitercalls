@@ -12,6 +12,8 @@
  *
  * Secrets / variables (Cloudflare dashboard → Worker → Settings → Variables and Secrets):
  *   NOTIFY_TO          (secret)  inbox that receives leads - must be a verified Email Routing destination
+ *   NOTIFY_CC          (secret, optional) extra inbox(es), comma-separated, each also a verified destination.
+ *                      Every lead / partner email is sent to NOTIFY_TO and every NOTIFY_CC address separately.
  *   WHATSAPP_NUMBER    (secret)  e.g. 91XXXXXXXXXX (country code + number, digits only)
  *   TURNSTILE_SECRET   (secret, optional) enables the bot check (site key goes in site/config.mjs)
  *   NOTIFY_FROM, SITE_URL (plain vars in wrangler.jsonc)
@@ -416,11 +418,31 @@ async function handlePartnerStats(request, env) {
   return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), stats: await partnerStats(env, r.id) });
 }
 
+// All inboxes that get lead / partner emails: NOTIFY_TO plus NOTIFY_CC (both may be comma-separated), de-duplicated.
+function notifyInboxes(env) {
+  const list = [env.NOTIFY_TO, env.NOTIFY_CC].filter(Boolean).join(",").split(",").map((s) => s.trim()).filter((s) => EMAIL_RE.test(s));
+  return [...new Set(list.map((s) => s.toLowerCase()))];
+}
+
+// Sends one copy per inbox (Email Routing delivers one recipient per message). Returns how many were sent.
+async function sendToInboxes(env, build) {
+  let sent = 0;
+  for (const to of notifyInboxes(env)) {
+    try {
+      await env.SEND_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, to, build(to)));
+      sent++;
+    } catch (err) {
+      console.error("email send failed for one inbox", err && err.message ? err.message : err);
+    }
+  }
+  return sent;
+}
+
 const shareLink = (env, code) => `${(env.SITE_URL || "https://getshortlisted.in").replace(/\/$/, "")}/?ref=${encodeURIComponent(code)}`;
 
 async function notifyNewPartner(env, p) {
   try {
-    if (!(env.SEND_EMAIL && env.NOTIFY_TO && env.NOTIFY_FROM)) return;
+    if (!(env.SEND_EMAIL && env.NOTIFY_FROM && notifyInboxes(env).length)) return;
     const rows = [["Name", p.name], ["Referral code", p.code], ["Mobile / WhatsApp", p.phone], ["Google Pay / UPI number", p.upi_phone], ["Email", p.email], ["Share link", shareLink(env, p.code)]];
     const text = `New referral partner on GetShortlisted.in\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThey earn ${Math.round(REFERRAL_RATE * 100)}% of every plan bought by people they refer.\n`;
     const html = cardHtml({
@@ -430,11 +452,10 @@ async function notifyNewPartner(env, p) {
       buttons: [[`https://wa.me/91${p.phone}`, "#1DA851", `WhatsApp ${p.name.split(" ")[0]}`]],
       footer: `Code <b>${esc(p.code)}</b>. They earn ${Math.round(REFERRAL_RATE * 100)}% of every plan bought by people they refer. Pay to the Google Pay / UPI number above after the client pays.`,
     });
-    const raw = buildMime({
-      from: `GetShortlisted Referrals <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to: env.NOTIFY_TO, replyTo: p.email,
+    await sendToInboxes(env, (to) => buildMime({
+      from: `GetShortlisted Referrals <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: p.email,
       subject: `New referral partner: ${p.name} (${p.code})`, text, html,
-    });
-    await env.SEND_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, env.NOTIFY_TO, raw));
+    }));
   } catch (err) {
     console.error("partner email failed", err && err.message ? err.message : err);
   }
@@ -596,20 +617,20 @@ function json(body, status = 200, headers = {}) {
 async function notifyOwner(env, lead, leadId, resume) {
   let status = "skipped";
   try {
-    if (env.SEND_EMAIL && env.NOTIFY_TO && env.NOTIFY_FROM) {
+    if (env.SEND_EMAIL && env.NOTIFY_FROM && notifyInboxes(env).length) {
       const planLabel = PLANS[lead.plan] || "Plan not chosen";
-      const raw = buildMime({
+      const text = leadText(lead, leadId), html = leadHtml(lead, leadId);
+      const sent = await sendToInboxes(env, (to) => buildMime({
         from: `GetShortlisted Leads <${env.NOTIFY_FROM}>`,
         fromAddr: env.NOTIFY_FROM,
-        to: env.NOTIFY_TO,
+        to,
         replyTo: lead.email,
         subject: `[${lead.lead_source === SOURCE.REFERRAL ? `Referral: ${lead.referral_code}` : SOURCE_LABEL[lead.lead_source] || "Organic"}] New lead: ${lead.name} | ${planLabel}`,
-        text: leadText(lead, leadId),
-        html: leadHtml(lead, leadId),
+        text,
+        html,
         attachment: resume,
-      });
-      await env.SEND_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, env.NOTIFY_TO, raw));
-      status = "sent";
+      }));
+      status = sent ? "sent" : "failed";
     } else {
       console.warn("SEND_EMAIL binding or NOTIFY_* missing - email skipped");
     }
