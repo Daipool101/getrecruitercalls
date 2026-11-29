@@ -7,3 +7,4 @@ public/
 .DS_Store
 Thumbs.db
 github-upload/
+tools/.indexnow-state.json

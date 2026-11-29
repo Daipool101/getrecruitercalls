@@ -55,6 +55,22 @@ for (const page of pages) {
   await writeFile(file, html, "utf8");
 }
 
+// Accurate <lastmod>: Bing and Google trust it only if it changes when (and only when) the content changes.
+// site/lastmod.json (committed) keeps a hash of each page's title + description + body and the date it last
+// changed. A page whose hash differs gets today's date (India time). Build locally before pushing so the file
+// is committed; on Cloudflare the hashes then match and nothing moves.
+const LASTMOD_FILE = join(root, "site", "lastmod.json");
+let lastmods = {};
+try { lastmods = JSON.parse(await readFile(LASTMOD_FILE, "utf8")); } catch {}
+const todayIST = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+let lastmodChanged = false;
+for (const p of pages.filter((p) => !p.noindex && !p.file)) {
+  const h = createHash("sha256").update(`${p.title}\n${p.description}\n${p.body}`).digest("hex").slice(0, 16);
+  if (!lastmods[p.path] || lastmods[p.path].hash !== h) { lastmods[p.path] = { hash: h, date: todayIST }; lastmodChanged = true; }
+  p.lastmod = lastmods[p.path].date;
+}
+if (lastmodChanged) await writeFile(LASTMOD_FILE, JSON.stringify(lastmods, null, 2) + "\n", "utf8");
+
 // sitemap.xml (indexable pages only)
 const urls = pages
   .filter((p) => !p.noindex && !p.file)
@@ -62,7 +78,7 @@ const urls = pages
   .map(
     (p) => `  <url>
     <loc>${SITE.url}${p.path}</loc>
-    <lastmod>${p.modified || p.published || SITE.updated}</lastmod>
+    <lastmod>${p.lastmod}</lastmod>
     <changefreq>${p.changefreq || "monthly"}</changefreq>
     <priority>${(p.priority ?? 0.5).toFixed(1)}</priority>
   </url>`
