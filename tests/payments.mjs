@@ -1,0 +1,238 @@
+// End-to-end payment tests against the LOCAL dev server with the built-in fake Zoho (ZOHO_MOCK=1 in .dev.vars).
+// Covers: pay link, checkout, success / failure / pending / amount-tampering, return URL replays, signed webhooks,
+// idempotency (paid once, emailed once), referral commission, secure welcome page, encryption at rest, admin API, cleanup.
+// Run: npm run dev (in another terminal), clear the local DB, then: npm run test:payments
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+
+const BASE = (process.env.BASE || "http://127.0.0.1:8787").replace(/\/$/, "");
+const ORIGIN = BASE;
+const EMAIL_DIR = ".wrangler/tmp";
+let pass = 0, fail = 0;
+const ok = (cond, msg) => { if (cond) { pass++; console.log("  ✓ " + msg); } else { fail++; console.log("  ✗ " + msg); } };
+const get = (path, opts = {}) => { const go = () => fetch(path.startsWith("http") ? path : BASE + path, { redirect: "manual", ...opts }); return go().catch(() => new Promise((r) => setTimeout(r, 500)).then(go)); };
+const loc = (r) => r.headers.get("location") || "";
+const abs = (u) => (u.startsWith("http") ? u : BASE + u);
+const PDF = new Uint8Array([...new TextEncoder().encode("%PDF-1.4\n"), ...new Uint8Array(400).fill(32), ...new TextEncoder().encode("\n%%EOF")]);
+let seq = 0;
+const phone = () => "9" + String(Date.now() % 1e6).padStart(6, "0") + String(seq++ % 1000).padStart(3, "0");
+// Runs SQL on the LOCAL D1 database (no shell, so quotes and spaces in the query are safe on Windows too).
+const sqlLocal = (q) => JSON.parse(execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "getrecruitercalls-db", "--local", "--json", `--command=${q}`], { encoding: "utf8" }))[0].results;
+
+// Every .eml the local send_email binding wrote since `since` (ms). Subjects are base64 MIME-encoded.
+function emailsSince(since) {
+  const out = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); const s = statSync(p); if (s.isDirectory()) walk(p); else if (p.endsWith(".eml") && s.mtimeMs >= since) out.push(readFileSync(p, "utf8")); } };
+  try { walk(EMAIL_DIR); } catch {}
+  return out.map((raw) => {
+    const m = /^Subject: =\?UTF-8\?B\?([^?]+)\?=/m.exec(raw);
+    // Decode every base64 body part too, so content checks (e.g. "password never in email") see the real text.
+    // Decode every base64 MIME part too, so content checks (e.g. "password never in email") see the real text.
+    const lines = raw.split(/\r?\n/), parts = [];
+    let pending = false, inPart = false, buf = [];
+    for (const line of lines) {
+      if (/^Content-Transfer-Encoding:\s*base64/i.test(line)) { pending = true; continue; }
+      if (pending && line === "") { pending = false; inPart = true; buf = []; continue; }
+      if (inPart) { if (line.startsWith("--")) { parts.push(Buffer.from(buf.join(""), "base64").toString("utf8")); inPart = false; } else buf.push(line.trim()); }
+    }
+    const decoded = parts.join("\n");
+    return { raw: raw + "\n" + decoded, subject: m ? Buffer.from(m[1], "base64").toString("utf8") : (/^Subject: (.*)$/m.exec(raw) || [])[1] || "" };
+  });
+}
+
+async function newLead(extra = {}) {
+  const fd = new FormData();
+  const fields = { name: `Pay Test ${Date.now() % 1e5}${seq}`, phone: phone(), email: "pay.test@example.com", experience: "1-3 yrs", plan: "makeover", target_role: "Data Analyst", ...extra };
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  fd.append("resume", new Blob([PDF], { type: "application/pdf" }), "cv.pdf");
+  const r = await fetch(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: ORIGIN }, body: fd });
+  return { ...(await r.json()), name: fields.name };
+}
+
+// Open the pay link → Zoho (fake) checkout → customer outcome → our return URL. Returns each hop.
+async function payThrough(payUrl, outcome = "success") {
+  const r1 = await get(payUrl);
+  const checkout = loc(r1);
+  const r2 = await get(abs(checkout) + `?outcome=${outcome}`);
+  const ret = loc(r2);
+  const r3 = ret ? await get(abs(ret)) : null;
+  return { r1, checkout, r2, ret, r3, final: r3 ? loc(r3) : "" };
+}
+
+const admin = (path, body) => get("/api/admin/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+const clientById = async (id) => ((await admin("clients")).clients || []).find((c) => c.id === id);
+const sign = (key, s) => createHmac("sha256", key).update(s).digest("hex");
+
+console.log(`Payment tests against ${BASE}\n`);
+const t0 = Date.now() - 1000;
+
+// ---------- 1. Pay link + successful payment ----------
+console.log("Happy path");
+const a = await newLead({ name: "Happy Path Customer" });
+ok(a.ok && a.id && /\/api\/pay\?l=\d+&s=[0-9a-f]{32}$/.test(a.pay_url || ""), "lead returns a signed pay link");
+let p = await payThrough(a.pay_url, "success");
+ok(p.r1.status === 302 && /\/api\/__zoho_mock\/hostedcheckout\/ak_/.test(p.checkout), "pay link redirects to Zoho hosted checkout");
+ok(/\/api\/pay\/return\?payments_session_id=.*&signature=[0-9a-f]{64}/.test(p.ret), "Zoho returns with a signed return URL");
+ok(/\/welcome\/\?l=\d+&t=[0-9a-f]{40}$/.test(p.final), "successful payment lands on the secure welcome page");
+let c = await clientById(a.id);
+ok(c && c.paid_at && c.paid_amount === 5999 && /^pay_/.test(c.payment_id || ""), "lead marked paid: ₹5,999 with the Zoho payment id");
+
+// ---------- 2. Replays and duplicates ----------
+console.log("Idempotency");
+const again = await get(abs(p.ret));
+ok(loc(again) === p.final, "replaying the return URL just reopens the welcome page");
+const payAgain = await get(a.pay_url);
+ok(loc(payAgain).includes("/welcome/?l=" + a.id), "pay link of a paid lead goes to welcome (no second charge)");
+const paidRows = sqlLocal(`SELECT COUNT(*) AS n FROM payments WHERE lead_id = ${a.id} AND status = 'paid'`)[0].n;
+ok(paidRows === 1, "exactly one paid payment row");
+
+// ---------- 3. Failed payment, then retry succeeds ----------
+console.log("Failure and retry");
+const b = await newLead({ name: "Failure Then Retry" });
+p = await payThrough(b.pay_url, "failed");
+ok(new RegExp(`/payment/\\?status=failed&l=${b.id}&s=[0-9a-f]{32}$`).test(p.final), "failed payment → /payment/?status=failed with a retry link");
+c = await clientById(b.id);
+ok(!c, "failed payment does NOT mark the lead paid");
+p = await payThrough(b.pay_url, "success");
+ok(p.final.includes(`/welcome/?l=${b.id}`), "retry with the same pay link succeeds");
+
+// ---------- 4. Amount tampering ----------
+console.log("Amount check");
+const d = await newLead({ name: "Tampered Amount" });
+p = await payThrough(d.pay_url, "tampered"); // Zoho (fake) reports success but for ₹1
+ok(p.final.includes("/payment/?status=error"), "success with a wrong amount is NOT accepted");
+c = await clientById(d.id);
+ok(!c, "tampered payment leaves the lead unpaid");
+ok(sqlLocal(`SELECT status FROM payments WHERE lead_id = ${d.id}`)[0].status === "amount_mismatch", "payment row flagged amount_mismatch");
+
+// ---------- 5. Forged return URL ----------
+console.log("Forged return URL");
+const e = await newLead({ name: "Forged Return" });
+const r1 = await get(e.pay_url);
+const sid = sqlLocal(`SELECT session_id FROM payments WHERE lead_id = ${e.id} ORDER BY id DESC LIMIT 1`)[0].session_id;
+const forged = await get(`/api/pay/return?payments_session_id=${sid}&payment_session_status=succeeded&payment_status=succeeded&amount=5999.000&udf1=${e.id}&signature=${"0".repeat(64)}`);
+ok(loc(forged).includes("/payment/?status=pending"), "forged 'succeeded' URL without real payment → pending, not paid");
+ok(!(await clientById(e.id)), "forged URL does not mark the lead paid");
+ok(r1.status === 302, "(session was created for the forged test)");
+const unknown = await get("/api/pay/return?payments_session_id=999999&payment_session_status=succeeded");
+ok(loc(unknown).includes("status=invalid"), "unknown session id → invalid");
+
+// ---------- 6. Pending, then webhook confirms ----------
+console.log("Pending + webhook");
+const f = await newLead({ name: "Webhook Confirms", plan: "done-for-you" });
+p = await payThrough(f.pay_url, "pending");
+ok(p.final.includes(`/payment/?status=pending&l=${f.id}`), "in-progress payment → pending page");
+const statusUrl = f.pay_url.replace("/api/pay?", "/api/pay/status?");
+let s1 = await (await get(statusUrl)).json();
+ok(s1.ok && s1.paid === false, "status API says not paid yet");
+await get(abs(p.checkout) + "?outcome=success"); // customer finishes paying on Zoho, but never comes back
+const fsid = sqlLocal(`SELECT session_id FROM payments WHERE lead_id = ${f.id} ORDER BY id DESC LIMIT 1`)[0].session_id;
+const body = JSON.stringify({ event_type: "payment.succeeded", data: { payment: { payment_id: "pay_wh", payments_session_id: fsid, amount: "8999.00" } } });
+const ts = String(Date.now());
+let wh = await get("/api/zoho/webhook", { method: "POST", headers: { "Content-Type": "application/json", "X-Zoho-Webhook-Signature": `t=${ts},v=${"a".repeat(64)}` }, body });
+ok(wh.status === 401, "webhook with a bad signature is rejected (401)");
+wh = await get("/api/zoho/webhook", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+ok(wh.status === 401, "webhook with no signature is rejected (401)");
+ok(!(await clientById(f.id)), "rejected webhooks change nothing");
+wh = await get("/api/zoho/webhook", { method: "POST", headers: { "Content-Type": "application/json", "X-Zoho-Webhook-Signature": `t=${ts},v=${sign("mock-webhook-key", `${ts}.${body}`)}` }, body });
+ok(wh.status === 200, "correctly signed webhook accepted (200)");
+c = await clientById(f.id);
+ok(c && c.paid_amount === 8999 && c.plan === "done-for-you", "webhook marked the Done-For-You lead paid ₹8,999");
+s1 = await (await get(statusUrl)).json();
+ok(s1.paid === true && s1.next.includes("/welcome/"), "status API now returns the welcome link (pending page moves on)");
+wh = await get("/api/zoho/webhook", { method: "POST", headers: { "Content-Type": "application/json", "X-Zoho-Webhook-Signature": `t=${ts},v=${sign("mock-webhook-key", `${ts}.${body}`)}` }, body });
+ok(wh.status === 200, "duplicate webhook is harmless (200)");
+const refWh = JSON.stringify({ event_type: "payment.succeeded", data: { payment: { reference_number: `GS-${e.id}` } } });
+wh = await get("/api/zoho/webhook", { method: "POST", headers: { "Content-Type": "application/json", "X-Zoho-Webhook-Signature": `t=${ts},v=${sign("mock-webhook-key", `${ts}.${refWh}`)}` }, body: refWh });
+ok(wh.status === 200 && !(await clientById(e.id)), "webhook for an unpaid session (by reference number) does not mark it paid");
+
+// ---------- 7. Referral commission ----------
+console.log("Referral commission");
+const partnerPhone = phone();
+const pr = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN },
+  body: JSON.stringify({ name: "Paypartner Tester", phone: partnerPhone, upi_phone: partnerPhone, email: "partner@example.com", upi_same: "on" }) })).json();
+ok(pr.ok && pr.code, `partner signed up (${pr.code})`);
+const g = await newLead({ name: "Referred Buyer", referral: pr.code, plan: "done-for-you" });
+ok(g.source === "referral", "lead with the code is a referral");
+let row = sqlLocal(`SELECT commission_status, commission_inr FROM leads WHERE id = ${g.id}`)[0];
+ok(row.commission_status === "pending", "commission pending before payment");
+await payThrough(g.pay_url, "success");
+row = sqlLocal(`SELECT commission_status, commission_inr FROM leads WHERE id = ${g.id}`)[0];
+ok(row.commission_status === "earned" && row.commission_inr === 1800, "after payment commission is earned: ₹1,800 (20% of ₹8,999)");
+
+// ---------- 8. Welcome page ----------
+console.log("Secure welcome page");
+const W = loc(await get(a.pay_url)); // a paid lead's pay link opens its welcome page
+const wq = new URL(abs(W)).searchParams;
+const L = wq.get("l"), T = wq.get("t");
+let w = await (await get(`/api/welcome?l=${L}&t=${T}`)).json();
+ok(w.ok && w.first_name === "Happy" && w.submitted === false, "welcome link opens for the paid customer");
+ok((await get(`/api/welcome?l=${L}&t=${"f".repeat(40)}`)).status === 404, "wrong welcome token → 404");
+const unpaid = await newLead({ name: "Unpaid Visitor" });
+const APP_SECRET = (/^APP_SECRET=(.*)$/m.exec(readFileSync(".dev.vars", "utf8")) || [])[1].trim();
+const unpaidWelcome = sign(APP_SECRET, `welcome:${unpaid.id}`).slice(0, 40);
+ok((await get(`/api/welcome?l=${unpaid.id}&t=${unpaidWelcome}`)).status === 404, "correct welcome link still refused until the customer has paid");
+ok((await get(`/api/welcome?l=${unpaid.id}&t=${unpaid.pay_url.split("s=")[1]}`)).status === 404, "a pay link token can't open the welcome page");
+const post = (payload, headers = {}) => get("/api/welcome", { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, ...headers }, body: JSON.stringify(payload) });
+ok((await post({ l: L, t: T, login: "not a login", password: "secret123" })).status === 422, "invalid Naukri login rejected");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "ab" })).status === 422, "too-short password rejected");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "Sup3r$ecret!" }, { Origin: "https://evil.example" })).status === 403, "cross-site post blocked");
+const since = Date.now() - 500;
+const PASSWORD = "Sup3r$ecret-" + Date.now();
+let wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD, cities: "Mumbai, Pune", notice: "30 days", current_ctc: "6 LPA", expected_ctc: "9 LPA", otp_phone: "9876543210", notes: "No startups" });
+ok(wr.status === 200 && (await wr.json()).ok, "valid Naukri details saved");
+const stored = sqlLocal(`SELECT login, secret_enc, details FROM naukri_access WHERE lead_id = ${L}`)[0];
+ok(stored && stored.secret_enc.startsWith("v1.") && !stored.secret_enc.includes(PASSWORD) && !JSON.stringify(stored).includes(PASSWORD), "password stored ENCRYPTED (plaintext not in the database)");
+w = await (await get(`/api/welcome?l=${L}&t=${T}`)).json();
+ok(w.submitted === true && w.login === "happy@example.com", "page knows details were already shared (allows an update)");
+wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD + "-v2" });
+ok(wr.status === 200, "customer can update their details");
+
+// ---------- 9. Admin ----------
+console.log("Admin");
+const cl = await admin("clients");
+ok(cl.ok && cl.clients.length >= 4, `admin lists paid clients (${cl.clients.length})`);
+const rev = await admin("reveal", { lead_id: Number(L) });
+ok(rev.ok && rev.password === PASSWORD + "-v2", "admin can reveal the (latest) password");
+ok(/admin@example.com/.test(sqlLocal(`SELECT view_log FROM naukri_access WHERE lead_id = ${L}`)[0].view_log || ""), "every password view is logged with the admin's email");
+await admin("complete", { lead_id: Number(L) });
+const da = sqlLocal(`SELECT delete_after, work_done_at FROM naukri_access WHERE lead_id = ${L}`)[0];
+ok(da.work_done_at && da.delete_after && new Date(da.delete_after) - new Date(da.work_done_at) > 29 * 864e5, "work complete → password scheduled for deletion in 30 days");
+const res = await get(`/api/admin/resume?lead=${a.id}`);
+ok(res.status === 200 && (res.headers.get("content-type") || "").includes("pdf"), "admin can download the resume");
+
+// ---------- 10. Emails ----------
+console.log("Emails");
+await new Promise((r) => setTimeout(r, 1500));
+const mails = emailsSince(t0);
+const paidMails = mails.filter((m) => m.subject.includes("PAID") && m.subject.includes("Happy Path Customer"));
+const inboxCount = mails.filter((m) => m.subject.includes("New lead: Happy Path Customer")).length;
+ok(inboxCount >= 1 && paidMails.length === inboxCount, `"PAID" email sent exactly once per inbox (${paidMails.length}), despite replays`);
+ok(paidMails.every((m) => m.subject.startsWith("[TEST]")), "test-mode payments are labelled [TEST] in the subject");
+ok(mails.some((m) => m.subject.includes("Naukri details received")), "owners told when Naukri details arrive");
+ok(!mails.some((m) => m.raw.includes(PASSWORD)), "the password never appears in any email");
+const leadMail = mails.find((m) => m.subject.includes("New lead: Happy Path Customer"));
+ok(leadMail && /\/api\/pay\?l=\d+&amp;s=|\/api\/pay\?l=\d+&s=/.test(leadMail.raw), "lead email includes the payment link (for follow-ups)");
+
+// ---------- 11. Cleanup ----------
+console.log("Cleanup cron");
+sqlLocal(`UPDATE naukri_access SET delete_after = '2000-01-01T00:00:00Z' WHERE lead_id = ${L}`);
+const cron = await get("/cdn-cgi/handler/scheduled?cron=30+21+*+*+*"); // needs wrangler dev --test-scheduled
+await new Promise((r) => setTimeout(r, 1500));
+const after = sqlLocal(`SELECT secret_enc, deleted_at FROM naukri_access WHERE lead_id = ${L}`)[0];
+ok(cron.status === 200 && after.secret_enc === null && after.deleted_at, "daily cron wipes passwords past their delete date");
+const rev2 = await admin("reveal", { lead_id: Number(L) });
+ok(!rev2.ok, "deleted password can no longer be revealed");
+
+// ---------- 12. Misc ----------
+console.log("Misc");
+ok(loc(await get("/api/pay?l=1&s=" + "0".repeat(32))).includes("status=invalid"), "pay link with a wrong token → invalid");
+ok(loc(await get("/api/pay?l=abc&s=x")).includes("status=invalid"), "garbage pay link → invalid");
+const page = await (await get("/welcome/")).text();
+ok(/noindex/.test(page) && !/googletagmanager\.com\/gtag/.test(page.replace(/preconnect[^>]+/g, "")), "welcome page is noindex and has no Google Analytics");
+ok(/Disallow: \/welcome\//.test(await (await get("/robots.txt")).text()), "robots.txt blocks /welcome/, /payment/, /admin/");
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

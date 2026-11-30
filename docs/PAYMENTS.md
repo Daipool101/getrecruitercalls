@@ -1,0 +1,74 @@
+# Payments: Zoho Payments + secure Naukri details
+
+Code: `src/payments.js` (server), `site/pages/pay.mjs` + `site/static/js/secure.js` (pages).
+Status: **built and tested, switched OFF** on the live site (`PAYMENTS_ENABLED: "0"` in `wrangler.jsonc`).
+
+## How it works (customer view)
+1. Fills the form (resume, plan, referral code) → lead saved, owners emailed (email now includes a **payment link** for follow-ups).
+2. Goes straight to **Zoho's secure checkout** (UPI / GPay / PhonePe / card / net banking). Zoho emails the receipt.
+3. Comes back → our server asks Zoho's API whether the payment really succeeded (a URL alone is never trusted).
+   Zoho's signed **webhook** confirms it too, so closing the tab early is fine.
+4. Lands on **/welcome/** (private link): Naukri login + password, OTP phone, cities, notice period, CTC, consent tick.
+5. Owners get "💰 PAID" and "🔐 Naukri details received" emails. **The password is never emailed.**
+6. Owners open **/admin/** (Cloudflare Access login) → paid clients, resume download, "Show password" (every view logged),
+   "Work complete" (password auto-deletes 30 days later), "Delete password now". Passwords are also wiped 120 days after sharing.
+
+Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Referral commission turns **earned** automatically on payment.
+
+## Security
+- Pay / welcome links are HMAC-signed with `APP_SECRET` (can't be guessed or swapped between leads).
+- Payment confirmed only by the Zoho API (amount checked against the plan price; mismatch is flagged, never accepted).
+- Webhooks rejected unless the `X-Zoho-Webhook-Signature` HMAC matches. Everything is idempotent (paid once, emailed once).
+- Naukri password: AES-GCM encrypted (key derived from `APP_SECRET`), never in email or logs, auto-deleted.
+- Private pages: noindex, blocked in robots.txt, no Google Analytics, no referrer, secure code removed from the address bar.
+- Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
+- The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
+
+## Setup (owner, one time)
+### A. Zoho (Nishit = Zoho Payments owner/admin)
+1. Email **support@zohopayments.com**: "Please enable Zoho Payments Sandbox for our account (org ID shown in our dashboard URL). We are integrating hosted checkout on getshortlisted.in." → sandbox portal: https://paymentssandbox.zoho.in
+2. In the **sandbox** portal: Settings → Account Details → copy **Account ID**.
+3. Settings → Developer Space → **Signing Key** (create) → copy. Settings → Developer Space → **Webhooks** → add
+   `https://getshortlisted.in/api/zoho/webhook`, events payment succeeded + failed → copy the **webhook signing key**.
+4. https://api-console.zoho.in/add?client_type=ORG → Client name "GetShortlisted", Homepage `https://getshortlisted.in`,
+   Redirect URI `https://getshortlisted.in/api/zoho/callback` → Create → copy **Client ID** and **Client Secret**.
+
+### B. Cloudflare Access (protects /admin/)
+Zero Trust → Access → Applications → Add → Self-hosted: domain `getshortlisted.in`, paths `admin` and `api/admin`
+(and `api/zoho/connect`); policy "Allow" → emails: Akash + Nishit (one-time PIN login). Copy the **Application Audience (AUD) tag**
+and your **team domain** (`<team>.cloudflareaccess.com`).
+
+### C. Cloudflare secrets (Workers & Pages → getrecruitercalls → Settings → Variables and Secrets → Add → type Secret)
+| Name | Value |
+|---|---|
+| `APP_SECRET` | random 48+ characters (generate: see below) |
+| `ZOHO_ACCOUNT_ID` | from A2 |
+| `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | from A4 |
+| `ZOHO_SIGNING_KEY` | from A3 |
+| `ZOHO_WEBHOOK_KEY` | from A3 |
+| `ADMIN_EMAILS` | `akash@…,nishit@…` (same as the Access policy) |
+| `ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
+| `ACCESS_AUD` | AUD tag from B |
+
+Generate `APP_SECRET` in PowerShell (copies to clipboard): `-join ((1..48) | % { [char](Get-Random -Min 97 -Max 123) }) | Set-Clipboard`
+**Never change `APP_SECRET` later**: stored passwords and links depend on it.
+
+### D. Switch on (Claude does this commit)
+`PAYMENTS_ENABLED: "1"`, `ZOHO_ENV: "sandbox"` → deploy → Nishit opens `/admin/` → **Connect Zoho** → Accept (stores the refresh token, encrypted).
+Test in sandbox (test cards below) → then `ZOHO_ENV: "live"`, repeat A2–A4 with the LIVE portal values, Connect Zoho again, one real ₹ payment.
+
+Sandbox test data: Visa 4111 1111 1111 1111 (any future expiry, any CVV; cardholder name "Failure" = failed payment),
+net banking "Success Test Bank" / "Failure Test Bank", UPI ≤ ₹500 succeeds, ₹501–1,000 fails.
+
+## Before going LIVE (copy + legal), Claude will update
+- Form hint, home ticks, FAQs, Contact, About, Terms 3A: "password only after payment, on a secure encrypted page" (today they say WhatsApp).
+- Privacy Policy: Zoho Payments as payment processor; encrypted storage + deletion of Naukri login details.
+- Contact FAQ "Do I pay now?" → yes, securely after the form.
+
+## Tests
+- `npm run test:unit`: signatures, encryption, tokens, Access JWT, Zoho response parsing (23 tests).
+- `npm run test:payments`: full flow against the local fake Zoho (59 checks): success, failure + retry, pending + webhook,
+  amount tampering, forged return URL, bad webhook signatures, idempotency, referral commission, welcome page,
+  encryption at rest, admin reveal/log/complete, emails (paid once per inbox, password never emailed), cleanup cron.
+  Needs `npm run dev` (with `--test-scheduled`) and a cleared local DB.
+- `npm test`: whole site (78 checks).

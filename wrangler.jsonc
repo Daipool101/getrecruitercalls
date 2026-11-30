@@ -52,10 +52,21 @@
 
   // Plain (non-secret) settings. Secrets are set in Cloudflare → Worker → Settings → Variables and Secrets:
   //   NOTIFY_TO (lead inbox), WHATSAPP_NUMBER (e.g. 91XXXXXXXXXX), TURNSTILE_SECRET (optional bot check).
+  // Payments (src/payments.js): PAYMENTS_ENABLED "1" switches the Zoho checkout on; ZOHO_ENV "sandbox" or "live".
+  // Zoho keys, APP_SECRET, ADMIN_EMAILS and the Cloudflare Access settings are SECRETS set in the dashboard (see docs/PAYMENTS.md).
   "vars": {
     "NOTIFY_FROM": "leads@getshortlisted.in",
-    "SITE_URL": "https://getshortlisted.in"
+    "SITE_URL": "https://getshortlisted.in",
+    "PAYMENTS_ENABLED": "0",
+    "ZOHO_ENV": "sandbox"
   },
+
+  // Daily at 03:00 IST: delete stored Naukri passwords that are past their delete date (src/payments.js → cleanup).
+  "triggers": { "crons": ["30 21 * * *"] },
+
+  // Local dev only: keep request URLs on 127.0.0.1 (otherwise wrangler dev rewrites them to the first route,
+  // getshortlisted.in, and the local-only fake Zoho used by tests/payments.mjs would stay locked).
+  "dev": { "ip": "127.0.0.1", "port": 8787, "host": "127.0.0.1:8787", "upstream_protocol": "http" },
 
   "observability": { "enabled": true }
 }

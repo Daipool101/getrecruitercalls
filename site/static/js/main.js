@@ -175,6 +175,13 @@
                 window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", form_page: location.pathname });
               }
             } catch (x) {}
+            // Payments switched on: go straight to Zoho's secure checkout (UPI, card, net banking).
+            if (res.pay_url) {
+              form.innerHTML = '<div class="form-success"><h2 class="form-title">Opening secure payment…</h2>' +
+                '<p class="form-sub">Pay by UPI, card or net banking. If nothing happens, <a href="' + res.pay_url.replace(/"/g, "") + '">tap here</a>.</p></div>';
+              setTimeout(function () { location.href = res.pay_url; }, 400);
+              return;
+            }
             form.innerHTML =
               '<div class="form-success"><div class="big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z" fill="#0F3D3A"/></svg></div>' +
               '<h2 class="form-title">Done! We’ve got your details.</h2>' +

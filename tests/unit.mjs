@@ -107,3 +107,100 @@ test("partner using own code → self-referral, no commission", () => {
   assert.equal(r.source, SOURCE.SELF);
   assert.equal(r.commission, 0);
 });
+
+/* ---------------- Payments (src/payments.js) ---------------- */
+import { createHmac, generateKeyPairSync, createSign } from "node:crypto";
+import {
+  returnSignatureBase, verifyReturnSignature, verifyWebhookSignature, payToken, welcomeToken, encryptText, decryptText,
+  sessionOutcome, deepFind, verifyAccessJwt, safeEqual,
+} from "../src/payments.js";
+
+const hmac = (k, s) => createHmac("sha256", k).update(s).digest("hex");
+
+test("return-URL signature base matches Zoho's documented order (empty fields kept)", () => {
+  const p = new URLSearchParams({ payments_session_id: "4000000106013", payment_session_status: "succeeded", payment_id: "4000000106034",
+    payment_status: "succeeded", amount: "5.000", udf1: "customerid1234", udf2: "orderref5678", udf3: "productskuabc", udf4: "merchantrefxyz", udf5: "campaignsummer24" });
+  assert.equal(returnSignatureBase(p), "4000000106013.succeeded.4000000106034.succeeded.5.000..customerid1234.orderref5678.productskuabc.merchantrefxyz.campaignsummer24");
+});
+
+test("return-URL signature: valid passes, tampered/missing fails", async () => {
+  const p = new URLSearchParams({ payments_session_id: "1", payment_session_status: "succeeded", payment_id: "9", payment_status: "succeeded", amount: "5999.000", udf1: "42" });
+  p.set("signature", hmac("key", returnSignatureBase(p)));
+  assert.equal(await verifyReturnSignature(p, "key"), true);
+  assert.equal(await verifyReturnSignature(p, "other-key"), false);
+  const t = new URLSearchParams(p); t.set("amount", "1.000");
+  assert.equal(await verifyReturnSignature(t, "key"), false);
+  const u = new URLSearchParams(p); u.set("signature", p.get("signature").toUpperCase());
+  assert.equal(await verifyReturnSignature(u, "key"), true); // hex is case-insensitive
+  assert.equal(await verifyReturnSignature(p, ""), false); // no key configured → never trusted
+});
+
+test("webhook signature: t=…,v=… over '<t>.<raw body>'", async () => {
+  const body = '{"event_type":"payment.succeeded"}';
+  const good = `t=1734340423138,v=${hmac("wk", `1734340423138.${body}`)}`;
+  assert.equal(await verifyWebhookSignature(good, body, "wk"), true);
+  assert.equal(await verifyWebhookSignature(good, body + " ", "wk"), false);
+  assert.equal(await verifyWebhookSignature(good, body, "nope"), false);
+  assert.equal(await verifyWebhookSignature("garbage", body, "wk"), false);
+  assert.equal(await verifyWebhookSignature(null, body, "wk"), false);
+});
+
+test("pay and welcome tokens are stable, different, and secret-dependent", async () => {
+  const a = await payToken("s1", 7), b = await payToken("s1", 7), c = await payToken("s2", 7), w = await welcomeToken("s1", 7);
+  assert.equal(a, b); assert.notEqual(a, c); assert.notEqual(a, w.slice(0, 32));
+  assert.equal(a.length, 32); assert.equal(w.length, 40);
+  assert.notEqual(await payToken("s1", 8), a);
+});
+
+test("password encryption: round-trip, random IV, wrong key or tampering fails", async () => {
+  const e1 = await encryptText("app-secret", "Naukri@123"), e2 = await encryptText("app-secret", "Naukri@123");
+  assert.match(e1, /^v1\./); assert.notEqual(e1, e2); assert.ok(!e1.includes("Naukri@123"));
+  assert.equal(await decryptText("app-secret", e1), "Naukri@123");
+  await assert.rejects(decryptText("other-secret", e1));
+  const parts = e1.split("."); const ct = Buffer.from(parts[2], "base64"); ct[0] ^= 1;
+  await assert.rejects(decryptText("app-secret", `${parts[0]}.${parts[1]}.${ct.toString("base64")}`));
+  await assert.rejects(decryptText("app-secret", "not-a-blob"));
+});
+
+test("sessionOutcome understands succeeded / failed / pending shapes", () => {
+  assert.deepEqual(sessionOutcome({ payments_session: { status: "succeeded", amount: "5999.00", payments: [{ payment_id: "p1", status: "succeeded", amount: "5999.00" }] } }),
+    { paid: true, failed: false, amount: 5999, paymentId: "p1", status: "succeeded" });
+  assert.equal(sessionOutcome({ payments_session: { status: "created", payments: [{ payment_id: "p", status: "failed" }] } }).paid, false);
+  assert.equal(sessionOutcome({ payments_session: { status: "failed" } }).failed, true);
+  assert.equal(sessionOutcome({ payments_session: { status: "expired" } }).failed, true);
+  const pend = sessionOutcome({ payments_session: { status: "created", amount: "8999.00" } });
+  assert.equal(pend.paid, false); assert.equal(pend.failed, false);
+  assert.equal(sessionOutcome({}).paid, false);
+});
+
+test("deepFind locates nested webhook fields", () => {
+  assert.equal(deepFind({ data: { payment: { payments_session_id: "s9" } } }, ["payments_session_id"]), "s9");
+  assert.equal(deepFind({ a: [{ b: { reference_number: "GS-5" } }] }, ["reference_number"]), "GS-5");
+  assert.equal(deepFind({ a: 1 }, ["x"]), undefined);
+});
+
+test("safeEqual is exact (and case-insensitive for hex)", () => {
+  assert.equal(safeEqual("abc", "abc"), true); assert.equal(safeEqual("ABC", "abc"), true);
+  assert.equal(safeEqual("abc", "abd"), false); assert.equal(safeEqual("", ""), false); assert.equal(safeEqual("a", "ab"), false);
+});
+
+test("Cloudflare Access JWT: valid accepted; wrong audience, issuer, expiry, key or signature rejected", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256" };
+  const certs = { keys: [jwk] };
+  const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const make = (payload, kid = "k1", key = privateKey) => {
+    const head = b64u({ alg: "RS256", kid }), body = b64u(payload);
+    const sig = createSign("RSA-SHA256").update(`${head}.${body}`).sign(key).toString("base64url");
+    return `${head}.${body}.${sig}`;
+  };
+  const iss = "https://team.cloudflareaccess.com", aud = "aud123", exp = Math.floor(Date.now() / 1000) + 600;
+  assert.equal(await verifyAccessJwt(make({ aud: [aud], iss, exp, email: "Akash@Example.com" }), { aud, issuer: iss, certs }), "akash@example.com");
+  assert.equal(await verifyAccessJwt(make({ aud: ["other"], iss, exp, email: "a@b.c" }), { aud, issuer: iss, certs }), "");
+  assert.equal(await verifyAccessJwt(make({ aud: [aud], iss: "https://evil", exp, email: "a@b.c" }), { aud, issuer: iss, certs }), "");
+  assert.equal(await verifyAccessJwt(make({ aud: [aud], iss, exp: 1000, email: "a@b.c" }), { aud, issuer: iss, certs }), "");
+  assert.equal(await verifyAccessJwt(make({ aud: [aud], iss, exp, email: "a@b.c" }, "unknown"), { aud, issuer: iss, certs }), "");
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  assert.equal(await verifyAccessJwt(make({ aud: [aud], iss, exp, email: "a@b.c" }, "k1", other), { aud, issuer: iss, certs }), "");
+  assert.equal(await verifyAccessJwt("not.a.jwt", { aud, issuer: iss, certs }), "");
+});

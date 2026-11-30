@@ -133,7 +133,7 @@ if (!READONLY) {
   for (const [k, v] of Object.entries({ ...valid, name: "No JS Candidate" })) fd.append(k, v);
   fd.append("resume", new Blob([PDF], { type: "application/pdf" }), "No JS Resume.pdf");
   r = await fetch(BASE + "/api/lead", { method: "POST", redirect: "manual", body: fd });
-  ok(r.status === 303 && (r.headers.get("location") || "").endsWith("/thank-you/"), "no-JS form post redirects to /thank-you/");
+  ok(r.status === 303 && /\/thank-you\/$|\/api\/pay\?l=\d+&s=[0-9a-f]{32}$/.test(r.headers.get("location") || ""), "no-JS form post redirects to /thank-you/ (or to payment when payments are on)");
 
   // ---------------- Referral programme ----------------
   console.log("\nReferrals:");

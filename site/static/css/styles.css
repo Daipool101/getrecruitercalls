@@ -1027,3 +1027,29 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 .plan-opt input:checked + .po-body .po-price { color: #1F48D1; }
 .plan-opt input:focus-visible + .po-body { outline: 3px solid rgba(42,91,240,.45); outline-offset: 2px; }
 @media (max-width: 360px) { .plan-opts { grid-template-columns: 1fr; } }
+
+/* Payment flow pages (/payment/, /welcome/, /admin/) */
+.narrow { max-width: 680px; }
+.pay-help { margin-top: 18px; }
+.pay-spinner { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #DCE5FA; border-top-color: var(--m-blue); animation: paySpin .9s linear infinite; }
+@keyframes paySpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pay-spinner { animation: none; } }
+.welcome-section { padding-top: 0; }
+.welcome-form { max-width: none; }
+.secure-note { background: #EEF3FF; border: 1px solid #CFDCFB; border-radius: 12px; padding: 12px 14px; font-size: .9rem; color: var(--m-navy); }
+.secure-note ul { margin: 6px 0 0; padding-left: 18px; }
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 70px; }
+.pass-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: #1F48D1; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; padding: 6px 8px; }
+.consent { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; color: var(--m-navy); line-height: 1.45; }
+.consent input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.done-card { padding: 24px; }
+.done-card ol { padding-left: 20px; }
+.admin-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.admin-meta { color: var(--muted); margin: 0; }
+.admin-list { display: grid; gap: 14px; margin-top: 16px; }
+.admin-card { padding: 18px; }
+.admin-card h3 { margin: 0 0 6px; }
+.admin-card p { margin: 4px 0; overflow-wrap: anywhere; }
+.admin-card .pw { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; margin-left: 6px; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px !important; }

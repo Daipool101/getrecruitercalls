@@ -98,6 +98,9 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /thank-you/
+Disallow: /welcome/
+Disallow: /payment/
+Disallow: /admin/
 
 User-agent: GPTBot
 Allow: /

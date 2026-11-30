@@ -261,7 +261,7 @@ export function ctaBand({ title = "Ready to get shortlisted?", text = "Upload yo
 export function render(page) {
   const {
     path, title, description, body, schema = [], noindex = false, ogType = "website",
-    published, modified, keywords,
+    published, modified, keywords, privatePage = false, scripts = [],
   } = page;
   const canonical = abs(path);
   const graph = { "@context": "https://schema.org", "@graph": [orgSchema(), websiteSchema(), ...schema] };
@@ -323,7 +323,9 @@ ${published ? `<meta property="article:published_time" content="${published}">\n
 ${globalThis.INLINE_CSS ? `<style>${globalThis.INLINE_CSS}</style>` : `<link rel="stylesheet" href="/css/styles.css?v=${globalThis.ASSET_VER || SITE.updated}">`}
 <script type="application/ld+json">${JSON.stringify(graph).replace(/</g, "\\u003c")}</script>
 <script src="/js/main.js?v=${globalThis.ASSET_VER || SITE.updated}" defer></script>
-${SITE.ga4Id ? `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());var gc={anonymize_ip:true};try{var q=new URLSearchParams(location.search),r=(q.get("ref")||"").trim().toUpperCase();if(/^[A-Z]{2,12}\\d{0,3}$/.test(r)&&!q.get("utm_source")){q.set("utm_source","refer_earn");q.set("utm_medium","referral");q.set("utm_campaign",r);history.replaceState(history.state,"",location.pathname+"?"+q.toString()+location.hash)}}catch(e){}gtag("config","${esc(SITE.ga4Id)}",gc);
+${scripts.map((s) => `<script src="${s}?v=${globalThis.ASSET_VER || SITE.updated}" defer></script>`).join("")}
+${privatePage ? `<script>try{var q=location.search;if(q){sessionStorage.setItem("gs_priv_q",q);history.replaceState(null,"",location.pathname)}}catch(e){}</script>` : ""}
+${SITE.ga4Id && !privatePage ? `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());var gc={anonymize_ip:true};try{var q=new URLSearchParams(location.search),r=(q.get("ref")||"").trim().toUpperCase();if(/^[A-Z]{2,12}\\d{0,3}$/.test(r)&&!q.get("utm_source")){q.set("utm_source","refer_earn");q.set("utm_medium","referral");q.set("utm_campaign",r);history.replaceState(history.state,"",location.pathname+"?"+q.toString()+location.hash)}}catch(e){}gtag("config","${esc(SITE.ga4Id)}",gc);
 if(location.hostname==="${SITE.domain}")addEventListener("load",function(){setTimeout(function(){var s=document.createElement("script");s.async=true;s.src="https://www.googletagmanager.com/gtag/js?id=${esc(SITE.ga4Id)}";document.head.appendChild(s)},1200)});</script>` : ""}
 ${SITE.turnstileSiteKey && /data-lead-form/.test(body) ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
 </head>

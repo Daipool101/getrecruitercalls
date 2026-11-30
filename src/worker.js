@@ -9,6 +9,7 @@
  *   POST /api/referrer/stats -> partner dashboard (mobile + email must match) → counts, earnings, recent referrals
  *   GET  /api/ref       -> ?code=AKASH → { ok, code, first_name } (pre-fills "Referred by" on the form)
  *   GET  /api/health    -> simple health check
+ *   Payments, the secure Naukri-details page and the admin API live in src/payments.js (see the comment at its top).
  *
  * Secrets / variables (Cloudflare dashboard → Worker → Settings → Variables and Secrets):
  *   NOTIFY_TO          (secret)  inbox that receives leads - must be a verified Email Routing destination
@@ -22,6 +23,7 @@ import { EmailMessage } from "cloudflare:email";
 import {
   SOURCE, SOURCE_LABEL, REFERRAL_RATE, codeBase, codeCandidates, normalizeCode, cleanReferralInput, localMobile, classifyReferral, inr,
 } from "./referral.js";
+import { createPayments } from "./payments.js";
 
 const MAX = { name: 80, phone: 20, email: 120, login: 120, experience: 40, plan: 40, target_role: 120, message: 1500, utm: 100, page: 200 };
 const EXPERIENCE_OPTIONS = ["Fresher (0-1 yr)", "1-3 yrs", "3-6 yrs", "6-10 yrs", "10-15 yrs", "15+ yrs"];
@@ -42,8 +44,10 @@ const FILE_TYPES = {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    let res;
-    if (url.pathname === "/api/lead") {
+    let res = url.pathname.startsWith("/api/") ? await payments.route(request, env, ctx, url) : null;
+    if (res) {
+      // handled by src/payments.js
+    } else if (url.pathname === "/api/lead") {
       res = request.method === "POST" ? await handleLead(request, env, ctx) : json({ ok: false, error: "Method not allowed" }, 405, { Allow: "POST" });
     } else if (url.pathname === "/api/referrer/stats") {
       res = request.method === "POST" ? await handlePartnerStats(request, env) : json({ ok: false, error: "Method not allowed" }, 405, { Allow: "POST" });
@@ -70,6 +74,11 @@ export default {
     h.set("X-Frame-Options", "DENY");
     h.set("Referrer-Policy", "strict-origin-when-cross-origin");
     return new Response(res.body, { status: res.status, headers: h });
+  },
+
+  // Daily cron (wrangler.jsonc → triggers): wipes stored Naukri passwords that are past their delete date.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(payments.cleanup(env).then((n) => console.log(`cleanup: ${n} password(s) deleted`)).catch((e) => console.error("cleanup failed", e)));
   },
 };
 
@@ -100,7 +109,7 @@ async function handleLead(request, env, ctx) {
   const wantsJson = (request.headers.get("Accept") || "").includes("application/json");
   const reply = (status, body) => {
     if (wantsJson) return json(body, status);
-    const target = body.ok ? "/thank-you/" : "/contact/?error=1";
+    const target = body.ok ? body.pay_url || "/thank-you/" : "/contact/?error=1";
     return Response.redirect(new URL(target, request.url).toString(), 303);
   };
 
@@ -180,7 +189,10 @@ async function handleLead(request, env, ctx) {
       ).bind(ipHash),
     ]);
     const existing = dup && dup.results && dup.results[0];
-    if (existing) return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true });
+    if (existing) {
+      const payUrl = await payments.payLinkFor(env, new URL(request.url), existing.id);
+      return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true, ...(payUrl ? { pay_url: payUrl } : {}) });
+    }
     const n = ipRow && ipRow.results && ipRow.results[0] ? ipRow.results[0].n : 0;
     if (n >= ipLimit) {
       return reply(429, { ok: false, error: "We’re getting a lot of requests from your network. Please try again in a few minutes, or message us on WhatsApp." });
@@ -217,8 +229,11 @@ async function handleLead(request, env, ctx) {
     // Still try to email the lead so it is never lost.
   }
 
+  // Payments on: the customer goes straight to Zoho's secure checkout; the same link is in the lead email for follow-ups.
+  const payUrl = await payments.payLinkFor(env, new URL(request.url), leadId);
+  if (payUrl) lead.pay_url = payUrl;
   ctx.waitUntil(notifyOwner(env, lead, leadId, resume));
-  return reply(200, { ok: true, id: leadId || null, source: lead.lead_source });
+  return reply(200, { ok: true, id: leadId || null, source: lead.lead_source, ...(payUrl ? { pay_url: payUrl } : {}) });
 }
 
 /* ------------------------------------------------------------------ */
@@ -653,7 +668,7 @@ const FIELDS = [
   ["Referral commission (20%)", "commission_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
   ["Name", "name"], ["Phone / WhatsApp", "phone"], ["Email", "email"], ["Plan", "plan_label"], ["Naukri login", "naukri_login"],
   ["Resume", "resume_name"], ["Experience", "experience"], ["Target role", "target_role"], ["Message", "message"],
-  ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
+  ["Payment link (send if they didn't pay)", "pay_url"], ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
 ];
 const withLabels = (lead) => {
   const r = lead.referrer;
@@ -810,4 +825,6 @@ function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachmen
 }
 
 // Exported for tests.
+const payments = createPayments({ json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean });
+
 export const _internal = { validate, clean, buildMime, checkFile, EXPERIENCE_OPTIONS, resolveReferral };

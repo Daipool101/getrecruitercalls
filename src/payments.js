@@ -1,0 +1,661 @@
+/**
+ * Payments (Zoho Payments India, hosted checkout) + secure Naukri-details page + admin API.
+ *
+ * Flow
+ *   1. Lead form saved  →  /api/lead returns pay_url = /api/pay?l=<lead>&s=<token>   (token = HMAC of the lead id)
+ *   2. GET  /api/pay           → creates a Zoho payment session for the lead's plan → 302 to Zoho's hosted checkout
+ *   3. GET  /api/pay/return    → customer comes back. We ask Zoho's API for the real status (never trust the URL alone)
+ *   4. POST /api/zoho/webhook  → Zoho tells us too (signed). Covers people who close the tab before coming back
+ *   5. markPaid()              → idempotent: lead marked paid, referral commission "earned", owners emailed
+ *   6. /welcome/?l=&t=         → private page: Naukri login + password (AES-GCM encrypted at rest, never emailed)
+ *   7. /admin/                 → Cloudflare Access protected; lists paid clients, reveals a password on click (logged)
+ *   8. Cron (daily)            → wipes stored passwords 30 days after "work complete" (and always after 120 days)
+ *
+ * Switches & secrets (Cloudflare → Worker → Settings → Variables and Secrets)
+ *   PAYMENTS_ENABLED  var  "1" turns payments on (wrangler.jsonc). Anything else = the site works exactly as before.
+ *   ZOHO_ENV          var  "sandbox" | "live"
+ *   ZOHO_ACCOUNT_ID, ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_SIGNING_KEY, ZOHO_WEBHOOK_KEY   secrets
+ *   APP_SECRET        secret  random 32+ chars: signs pay/welcome links and derives the password-encryption key
+ *   ADMIN_EMAILS      secret  comma-separated emails allowed on /admin/ (must match the Cloudflare Access policy)
+ *   ACCESS_TEAM_DOMAIN, ACCESS_AUD   secrets/vars  Cloudflare Access team domain + application audience tag
+ *   The Zoho refresh token is NOT typed anywhere: an admin clicks /api/zoho/connect once, Zoho redirects back and the
+ *   Worker stores it (encrypted) in D1. ZOHO_REFRESH_TOKEN secret is used instead if it is set.
+ *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
+ */
+import { PLAN_PRICES } from "./referral.js";
+
+export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
+const WORK_DONE_KEEP_DAYS = 30; // passwords kept this long after "work complete"
+const HARD_DELETE_DAYS = 120; // ...and never longer than this after they were shared
+const SESSIONS_PER_LEAD_PER_HOUR = 20;
+
+/* ------------------------------------------------------------------ */
+/* Pure helpers (unit tested in tests/unit.mjs)                        */
+/* ------------------------------------------------------------------ */
+
+const te = new TextEncoder();
+const td = new TextDecoder();
+export const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const b64 = (bytes) => { let s = ""; const a = new Uint8Array(bytes); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+const b64url = (str) => unb64(str.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(str.length / 4) * 4, "="));
+
+export async function hmacHex(key, message) {
+  const k = await crypto.subtle.importKey("raw", te.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", k, te.encode(message)));
+}
+
+/** Constant-time string compare (case-insensitive for hex). */
+export function safeEqual(a, b) {
+  a = String(a || "").toLowerCase(); b = String(b || "").toLowerCase();
+  if (!a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Zoho hosted-checkout return URL: HMAC-SHA256 over these fields joined by "." (empty string when absent). */
+export const RETURN_FIELDS = ["payments_session_id", "payment_session_status", "payment_id", "payment_status", "amount", "mandate_id", "udf1", "udf2", "udf3", "udf4", "udf5"];
+export const returnSignatureBase = (params) => RETURN_FIELDS.map((f) => (params.get ? params.get(f) : params[f]) ?? "").join(".");
+export async function verifyReturnSignature(params, signingKey) {
+  const sig = params.get ? params.get("signature") : params.signature;
+  if (!signingKey || !sig) return false;
+  return safeEqual(await hmacHex(signingKey, returnSignatureBase(params)), sig);
+}
+
+/** Zoho webhook: header "t=<ms>,v=<hex>", HMAC-SHA256 of "<t>.<raw body>". */
+export async function verifyWebhookSignature(header, rawBody, key) {
+  if (!header || !key) return false;
+  const parts = Object.fromEntries(String(header).split(",").map((p) => p.trim().split("=")).filter((p) => p.length === 2));
+  if (!parts.t || !parts.v) return false;
+  return safeEqual(await hmacHex(key, `${parts.t}.${rawBody}`), parts.v);
+}
+
+/** Unguessable links for one lead (no database needed to check them). */
+export const payToken = (secret, leadId) => hmacHex(secret, `pay:${leadId}`).then((h) => h.slice(0, 32));
+export const welcomeToken = (secret, leadId) => hmacHex(secret, `welcome:${leadId}`).then((h) => h.slice(0, 40));
+
+/** AES-GCM with a key derived from APP_SECRET. Output "v1.<base64(iv)>.<base64(ciphertext)>". */
+async function aesKey(secret) {
+  const raw = await crypto.subtle.digest("SHA-256", te.encode(`naukri-access-v1|${secret}`));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+export async function encryptText(secret, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secret), te.encode(text));
+  return `v1.${b64(iv)}.${b64(ct)}`;
+}
+export async function decryptText(secret, blob) {
+  const [v, iv, ct] = String(blob || "").split(".");
+  if (v !== "v1" || !iv || !ct) throw new Error("bad ciphertext");
+  return td.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, await aesKey(secret), unb64(ct)));
+}
+
+/** Reads a Zoho session (shape varies a little between docs and API) → { paid, failed, amount, paymentId, status }. */
+export function sessionOutcome(obj) {
+  const ps = (obj && (obj.payments_session || obj.payment_session)) || obj || {};
+  const status = String(ps.status || ps.payment_session_status || "").toLowerCase();
+  const payments = Array.isArray(ps.payments) ? ps.payments : [];
+  const ok = payments.find((p) => /succe|paid|captur/.test(String(p.status || p.payment_status || "").toLowerCase()));
+  const paid = /succe|paid|complet/.test(status) || !!ok;
+  const failed = !paid && /fail|expire|cancel/.test(status);
+  const amount = Number((ok && ok.amount) ?? ps.amount);
+  return { paid, failed, amount, paymentId: (ok && ok.payment_id) || ps.payment_id || "", status: status || (paid ? "succeeded" : "unknown") };
+}
+
+/** Finds the first value for any of `keys` anywhere inside a JSON object (webhook payloads nest differently). */
+export function deepFind(obj, keys, depth = 0) {
+  if (!obj || typeof obj !== "object" || depth > 6) return undefined;
+  for (const k of keys) if (obj[k] !== undefined && obj[k] !== null && obj[k] !== "") return obj[k];
+  for (const v of Object.values(obj)) { const r = deepFind(v, keys, depth + 1); if (r !== undefined) return r; }
+  return undefined;
+}
+
+/** Cloudflare Access JWT (RS256) check. certs = JWKS object; returns the email or "" if invalid. */
+export async function verifyAccessJwt(token, { aud, issuer, certs, now = Date.now() }) {
+  try {
+    const [h, p, s] = String(token || "").split(".");
+    if (!h || !p || !s) return "";
+    const header = JSON.parse(td.decode(b64url(h)));
+    const payload = JSON.parse(td.decode(b64url(p)));
+    if (header.alg !== "RS256") return "";
+    const jwk = (certs.keys || []).find((k) => k.kid === header.kid);
+    if (!jwk) return "";
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(s), te.encode(`${h}.${p}`));
+    if (!valid) return "";
+    const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!auds.includes(aud)) return "";
+    if (issuer && payload.iss !== issuer) return "";
+    if (!payload.exp || payload.exp * 1000 < now) return "";
+    return String(payload.email || "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Handlers (wired from worker.js)                                     */
+/* ------------------------------------------------------------------ */
+
+export function createPayments(deps) {
+  const { json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean } = deps;
+  let tokenCache = null; // { mode, token, exp }
+  let paySchemaReady = false;
+
+  const isLocal = (url) => ["localhost", "127.0.0.1"].includes(url.hostname);
+  const mockOn = (env, url) => env.ZOHO_MOCK === "1" && isLocal(url);
+  const siteUrl = (env, url) => (isLocal(url) ? url.origin : (env.SITE_URL || "https://getshortlisted.in").replace(/\/$/, ""));
+  const mode = (env) => (env.ZOHO_ENV === "live" ? "live" : "sandbox");
+
+  function zoho(env, url) {
+    if (mockOn(env, url)) {
+      const m = `${url.origin}/api/__zoho_mock`;
+      return { api: m, checkout: `${m}/hostedcheckout/`, accounts: m, scopePrefix: "ZohoPaySandbox", soid: "zohopaysandbox", accountId: "MOCK", mock: true };
+    }
+    const live = mode(env) === "live";
+    const host = live ? "https://payments.zoho.in" : "https://paymentssandbox.zoho.in";
+    return {
+      api: env.ZOHO_API_BASE || `${host}/api/v1`,
+      checkout: env.ZOHO_CHECKOUT_BASE || `${host}/hostedcheckout/`,
+      accounts: env.ZOHO_ACCOUNTS_URL || "https://accounts.zoho.in",
+      scopePrefix: live ? "ZohoPay" : "ZohoPaySandbox",
+      soid: live ? "zohopay" : "zohopaysandbox",
+      accountId: env.ZOHO_ACCOUNT_ID || "",
+      mock: false,
+    };
+  }
+
+  /** Payments are live only when switched on AND every required secret exists. */
+  function enabled(env, url) {
+    if (env.PAYMENTS_ENABLED !== "1" || !env.APP_SECRET) return false;
+    if (mockOn(env, url)) return true;
+    return !!(env.ZOHO_ACCOUNT_ID && env.ZOHO_CLIENT_ID && env.ZOHO_CLIENT_SECRET);
+  }
+
+  async function ensurePaySchema(env) {
+    if (paySchemaReady) return;
+    await ensureSchema(env);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("SELECT paid_at, welcome_at FROM leads LIMIT 1"),
+        env.DB.prepare("SELECT id FROM payments LIMIT 1"),
+        env.DB.prepare("SELECT lead_id FROM naukri_access LIMIT 1"),
+        env.DB.prepare("SELECT k FROM app_kv LIMIT 1"),
+      ]);
+      paySchemaReady = true;
+      return;
+    } catch {}
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        lead_id INTEGER NOT NULL, session_id TEXT NOT NULL UNIQUE, plan TEXT NOT NULL, amount_inr INTEGER NOT NULL,
+        mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'created', payment_id TEXT, paid_at TEXT, confirmed_by TEXT, updated_at TEXT)`),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_payments_lead ON payments (lead_id, created_at)"),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS naukri_access (
+        lead_id INTEGER PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), updated_at TEXT,
+        login TEXT NOT NULL, secret_enc TEXT, details TEXT, work_done_at TEXT, delete_after TEXT, deleted_at TEXT, view_log TEXT)`),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS app_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER)"),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS zoho_mock (session_id TEXT PRIMARY KEY, access_key TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'created', payment_id TEXT)`),
+    ]);
+    for (const col of ["paid_at TEXT", "paid_amount INTEGER", "payment_id TEXT", "welcome_at TEXT"]) {
+      try { await env.DB.prepare(`ALTER TABLE leads ADD COLUMN ${col}`).run(); } catch {}
+    }
+    paySchemaReady = true;
+  }
+
+  /* ---------- Zoho OAuth (access token cached in memory + D1) ---------- */
+
+  async function kvGet(env, k) { const r = await env.DB.prepare("SELECT v, exp FROM app_kv WHERE k = ?1").bind(k).first(); return r || null; }
+  async function kvSet(env, k, v, exp = null) {
+    await env.DB.prepare("INSERT INTO app_kv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(k, v, exp).run();
+  }
+
+  async function refreshToken(env) {
+    if (env.ZOHO_REFRESH_TOKEN) return env.ZOHO_REFRESH_TOKEN;
+    const row = await kvGet(env, `zoho_refresh_${mode(env)}`);
+    return row ? decryptText(env.APP_SECRET, row.v) : "";
+  }
+
+  async function accessToken(env, url, force = false) {
+    const z = zoho(env, url);
+    const m = z.mock ? "mock" : mode(env);
+    if (!force && tokenCache && tokenCache.mode === m && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
+    if (!force) {
+      const row = await kvGet(env, `zoho_access_${m}`);
+      if (row && row.exp > Date.now() + 60_000) { tokenCache = { mode: m, token: await decryptText(env.APP_SECRET, row.v), exp: row.exp }; return tokenCache.token; }
+    }
+    const rt = z.mock ? "mock-refresh" : await refreshToken(env);
+    if (!rt) throw new Error("Zoho is not connected yet (no refresh token). Open /api/zoho/connect as an admin.");
+    const res = await fetch(`${z.accounts}/oauth/v2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ refresh_token: rt, client_id: env.ZOHO_CLIENT_ID || "mock", client_secret: env.ZOHO_CLIENT_SECRET || "mock", grant_type: "refresh_token" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!data.access_token) throw new Error(`Zoho token refresh failed (${res.status} ${data.error || ""})`);
+    const exp = Date.now() + (Number(data.expires_in) || 3600) * 1000;
+    tokenCache = { mode: m, token: data.access_token, exp };
+    await kvSet(env, `zoho_access_${m}`, await encryptText(env.APP_SECRET, data.access_token), exp);
+    return data.access_token;
+  }
+
+  async function zohoApi(env, url, path, { method = "GET", body } = {}) {
+    const z = zoho(env, url);
+    const sep = path.includes("?") ? "&" : "?";
+    const call = async (token) => fetch(`${z.api}${path}${sep}account_id=${encodeURIComponent(z.accountId)}`, {
+      method,
+      headers: { Authorization: `Zoho-oauthtoken ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let res = await call(await accessToken(env, url));
+    if (res.status === 401) res = await call(await accessToken(env, url, true));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Zoho ${method} ${path} → ${res.status} ${data.message || data.code || ""}`.trim());
+    return data;
+  }
+
+  /* ---------- helpers ---------- */
+
+  const redirect = (to) => new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
+  async function leadWithToken(env, id, token, kind = "pay") {
+    const n = Number(id);
+    if (!Number.isInteger(n) || n < 1 || !env.APP_SECRET) return null;
+    const expected = kind === "pay" ? await payToken(env.APP_SECRET, n) : await welcomeToken(env.APP_SECRET, n);
+    if (!safeEqual(expected, token)) return null;
+    return env.DB.prepare("SELECT * FROM leads WHERE id = ?1").bind(n).first();
+  }
+  async function welcomeUrl(env, url, leadId) { return `${siteUrl(env, url)}/welcome/?l=${leadId}&t=${await welcomeToken(env.APP_SECRET, leadId)}`; }
+  async function payUrl(env, url, leadId) { return `${siteUrl(env, url)}/api/pay?l=${leadId}&s=${await payToken(env.APP_SECRET, leadId)}`; }
+
+  /** Pay link for a freshly saved lead (null when payments are off). */
+  async function payLinkFor(env, url, leadId) {
+    if (!leadId || !enabled(env, url)) return null;
+    return payUrl(env, url, leadId);
+  }
+
+  /* ---------- GET /api/pay ---------- */
+
+  async function handlePay(url, env) {
+    const fail = (why) => redirect(`/payment/?status=${why}`);
+    if (!enabled(env, url)) return redirect("/contact/");
+    await ensurePaySchema(env);
+    const leadId = url.searchParams.get("l");
+    const lead = await leadWithToken(env, leadId, url.searchParams.get("s"), "pay");
+    if (!lead) return fail("invalid");
+    if (lead.paid_at) return redirect(await welcomeUrl(env, url, lead.id));
+    const plan = PLAN_PRICES[lead.plan] ? lead.plan : "makeover";
+    const amount = PLAN_PRICES[plan];
+
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE lead_id = ?1 AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')").bind(lead.id).first();
+    if (recent && recent.n >= SESSIONS_PER_LEAD_PER_HOUR) return fail("busy");
+
+    const back = `${siteUrl(env, url)}/api/pay/return`;
+    const phone = String(lead.phone || "").replace(/\D/g, "").slice(-10);
+    let session;
+    try {
+      const data = await zohoApi(env, url, "/paymentsessions", {
+        method: "POST",
+        body: {
+          amount, currency: "INR",
+          description: `GetShortlisted ${PLAN_NAMES[plan]}`,
+          reference_number: `GS-${lead.id}`,
+          invoice_number: `GS-${lead.id}`,
+          expires_in: 900,
+          configurations: {
+            hosted_checkout_parameters: {
+              success_url: back, failure_url: back,
+              description: `${PLAN_NAMES[plan]} for ${String(lead.name).slice(0, 60)}`,
+              name: String(lead.name).slice(0, 80), email: lead.email,
+              ...(phone.length === 10 ? { phone, phone_country_code: "+91" } : {}),
+              udf1: String(lead.id),
+            },
+          },
+        },
+      });
+      session = data.payments_session || data.payment_session || data;
+    } catch (err) {
+      console.error("create payment session failed", err.message);
+      return redirect(`/payment/?status=error&l=${lead.id}&s=${url.searchParams.get("s")}`);
+    }
+    const sid = session && (session.payments_session_id || session.payment_session_id);
+    const key = session && session.access_key;
+    if (!sid || !key) { console.error("Zoho session missing id/access_key", JSON.stringify(session).slice(0, 300)); return fail("error"); }
+    await env.DB.prepare("INSERT INTO payments (lead_id, session_id, plan, amount_inr, mode) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(lead.id, String(sid), plan, amount, zoho(env, url).mock ? "mock" : mode(env)).run();
+    return redirect(`${zoho(env, url).checkout}${encodeURIComponent(key)}`);
+  }
+
+  /* ---------- confirm with Zoho + mark paid (shared by return URL and webhook) ---------- */
+
+  async function confirmSession(env, url, ctx, sessionId, confirmedBy) {
+    const row = await env.DB.prepare("SELECT * FROM payments WHERE session_id = ?1").bind(String(sessionId)).first();
+    if (!row) return { state: "unknown" };
+    if (row.status === "paid") return { state: "paid", leadId: row.lead_id };
+    let outcome;
+    try {
+      outcome = sessionOutcome(await zohoApi(env, url, `/paymentsessions/${encodeURIComponent(row.session_id)}`));
+    } catch (err) {
+      console.error("retrieve session failed", err.message);
+      return { state: "pending", leadId: row.lead_id };
+    }
+    if (outcome.paid) {
+      if (Math.round(outcome.amount * 100) !== row.amount_inr * 100) {
+        console.error(`AMOUNT MISMATCH lead ${row.lead_id}: Zoho ${outcome.amount} vs expected ${row.amount_inr}`);
+        await env.DB.prepare("UPDATE payments SET status = 'amount_mismatch', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1").bind(row.id).run();
+        return { state: "mismatch", leadId: row.lead_id };
+      }
+      await markPaid(env, url, ctx, row, outcome.paymentId, confirmedBy);
+      return { state: "paid", leadId: row.lead_id };
+    }
+    if (outcome.failed) {
+      await env.DB.prepare("UPDATE payments SET status = 'failed', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1 AND status = 'created'").bind(row.id).run();
+      return { state: "failed", leadId: row.lead_id };
+    }
+    return { state: "pending", leadId: row.lead_id };
+  }
+
+  async function markPaid(env, url, ctx, row, paymentId, confirmedBy) {
+    const [p, l] = await env.DB.batch([
+      env.DB.prepare(`UPDATE payments SET status = 'paid', payment_id = ?2, paid_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                      confirmed_by = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1 AND status != 'paid'`).bind(row.id, paymentId || null, confirmedBy),
+      env.DB.prepare(`UPDATE leads SET paid_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'), paid_amount = ?2, payment_id = ?3, plan = ?4
+                      WHERE id = ?1 AND paid_at IS NULL`).bind(row.lead_id, row.amount_inr, paymentId || null, row.plan),
+    ]);
+    if (!(l.meta && l.meta.changes)) return; // already marked paid (return URL + webhook both arrive): do nothing twice
+    // Referral: commission becomes payable now, at 20% of the plan actually paid.
+    await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = CAST(ROUND(?2 * 0.2) AS INTEGER)
+                          WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, row.amount_inr).run();
+    const lead = await env.DB.prepare("SELECT * FROM leads WHERE id = ?1").bind(row.lead_id).first();
+    ctx.waitUntil(emailPaid(env, url, lead, row, paymentId));
+  }
+
+  async function emailPaid(env, url, lead, row, paymentId) {
+    try {
+      if (!(env.SEND_EMAIL && env.NOTIFY_FROM)) return;
+      const amount = `₹${row.amount_inr.toLocaleString("en-IN")}`;
+      const ref = lead.referral_code ? `${lead.referral_code} (commission ₹${Number(lead.commission_inr || 0).toLocaleString("en-IN")} now payable)` : "None";
+      const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Email", lead.email], ["Plan", PLAN_NAMES[row.plan]], ["Amount", amount],
+        ["Zoho payment ID", paymentId || "-"], ["Referral", ref], ["Lead ID", String(lead.id)], ["Mode", row.mode]];
+      const text = `PAID ${amount}: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThe customer is now asked to share their Naukri login on the secure page. You'll get another email when they do. Passwords are never emailed: open ${siteUrl(env, url)}/admin/ to view them.\n`;
+      const html = cardHtml({
+        kicker: row.mode === "live" ? "Payment received" : `TEST payment (${row.mode})`,
+        title: `${amount} paid by ${lead.name}`,
+        rows,
+        buttons: [[`${siteUrl(env, url)}/admin/`, "#1F48D1", "Open admin"], [`https://wa.me/91${String(lead.phone).replace(/\D/g, "").slice(-10)}`, "#1DA851", "WhatsApp customer"]],
+        footer: "The customer is now asked to share their Naukri login on the secure page. You'll get another email when they do. Passwords are never emailed.",
+      });
+      await sendToInboxes(env, (to) => buildMime({
+        from: `GetShortlisted Payments <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: lead.email,
+        subject: `${row.mode === "live" ? "" : "[TEST] "}💰 PAID ${amount} | ${lead.name} | ${PLAN_NAMES[row.plan]}`, text, html,
+      }));
+    } catch (err) {
+      console.error("paid email failed", err && err.message);
+    }
+  }
+
+  /* ---------- GET /api/pay/return ---------- */
+
+  async function handleReturn(url, env, ctx) {
+    await ensurePaySchema(env);
+    const p = url.searchParams;
+    const sid = p.get("payments_session_id");
+    if (!sid) return redirect("/payment/?status=invalid");
+    const sigOk = await verifyReturnSignature(p, env.ZOHO_SIGNING_KEY || (mockOn(env, url) ? "mock-signing-key" : ""));
+    if (!sigOk) console.warn(`return URL signature did not verify for session ${sid}; relying on Zoho API status`);
+    // The Zoho API is the source of truth: a forged or replayed URL can't mark anything paid.
+    const r = await confirmSession(env, url, ctx, sid, "return");
+    const row = await env.DB.prepare("SELECT lead_id FROM payments WHERE session_id = ?1").bind(sid).first();
+    if (!row) return redirect("/payment/?status=invalid");
+    const retry = `&l=${row.lead_id}&s=${await payToken(env.APP_SECRET, row.lead_id)}`;
+    if (r.state === "paid") return redirect(await welcomeUrl(env, url, row.lead_id));
+    if (r.state === "failed") return redirect(`/payment/?status=failed${retry}`);
+    if (r.state === "mismatch") return redirect(`/payment/?status=error${retry}`);
+    return redirect(`/payment/?status=pending${retry}`);
+  }
+
+  /* ---------- GET /api/pay/status (pending page polls this) ---------- */
+
+  async function handleStatus(url, env, ctx) {
+    await ensurePaySchema(env);
+    const lead = await leadWithToken(env, url.searchParams.get("l"), url.searchParams.get("s"), "pay");
+    if (!lead) return json({ ok: false }, 404);
+    if (!lead.paid_at) {
+      const last = await env.DB.prepare("SELECT session_id FROM payments WHERE lead_id = ?1 AND status = 'created' ORDER BY id DESC LIMIT 1").bind(lead.id).first();
+      if (last) { const r = await confirmSession(env, url, ctx, last.session_id, "status-poll"); if (r.state === "paid") return json({ ok: true, paid: true, next: await welcomeUrl(env, url, lead.id) }); if (r.state === "failed") return json({ ok: true, paid: false, failed: true }); }
+      return json({ ok: true, paid: false });
+    }
+    return json({ ok: true, paid: true, next: await welcomeUrl(env, url, lead.id) });
+  }
+
+  /* ---------- POST /api/zoho/webhook ---------- */
+
+  async function handleWebhook(request, env, ctx, url) {
+    const raw = await request.text();
+    const key = env.ZOHO_WEBHOOK_KEY || (mockOn(env, url) ? "mock-webhook-key" : "");
+    if (!(await verifyWebhookSignature(request.headers.get("X-Zoho-Webhook-Signature"), raw, key))) return json({ ok: false, error: "bad signature" }, 401);
+    let body = {};
+    try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "bad json" }, 400); }
+    await ensurePaySchema(env);
+    let sid = deepFind(body, ["payments_session_id", "payment_session_id"]);
+    if (!sid) {
+      const ref = String(deepFind(body, ["reference_number", "invoice_number"]) || "");
+      const m = /^GS-(\d+)$/.exec(ref);
+      if (m) { const r = await env.DB.prepare("SELECT session_id FROM payments WHERE lead_id = ?1 ORDER BY id DESC LIMIT 1").bind(Number(m[1])).first(); sid = r && r.session_id; }
+    }
+    if (sid) await confirmSession(env, url, ctx, sid, "webhook");
+    return json({ ok: true }); // always 2xx for a valid signature, so Zoho doesn't retry forever
+  }
+
+  /* ---------- /api/welcome (secure Naukri details page) ---------- */
+
+  async function handleWelcome(request, env, ctx, url) {
+    if (!env.APP_SECRET) return json({ ok: false, error: "Not available." }, 503);
+    await ensurePaySchema(env);
+    if (request.method === "GET") {
+      const lead = await leadWithToken(env, url.searchParams.get("l"), url.searchParams.get("t"), "welcome");
+      if (!lead || !lead.paid_at) return json({ ok: false, error: "This link is not valid. Please message us on WhatsApp." }, 404);
+      const acc = await env.DB.prepare("SELECT login, updated_at, created_at FROM naukri_access WHERE lead_id = ?1").bind(lead.id).first();
+      return json({ ok: true, first_name: String(lead.name).split(" ")[0], plan: PLAN_NAMES[lead.plan] || "", amount: lead.paid_amount, submitted: !!acc, login: acc ? acc.login : (lead.naukri_login || "") });
+    }
+    if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+    const origin = request.headers.get("Origin");
+    if (origin) { let h = ""; try { h = new URL(origin).host; } catch {} if (h !== url.host) return json({ ok: false, error: "Invalid origin." }, 403); }
+    let d = {};
+    try { d = await request.json(); } catch { return json({ ok: false, error: "Could not read the form." }, 400); }
+    const lead = await leadWithToken(env, d.l, d.t, "welcome");
+    if (!lead || !lead.paid_at) return json({ ok: false, error: "This link is not valid. Please message us on WhatsApp." }, 404);
+    const login = clean(d.login, 120);
+    const password = String(d.password || "").slice(0, 200);
+    const okLogin = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login) || /^(\+?91)?[6-9]\d{9}$/.test(login.replace(/[\s-]/g, ""));
+    if (!okLogin) return json({ ok: false, error: "Enter the email or mobile number you use to log in to Naukri." }, 422);
+    if (password.length < 4) return json({ ok: false, error: "Enter your Naukri password." }, 422);
+    const details = {
+      cities: clean(d.cities, 200), notice: clean(d.notice, 60), current_ctc: clean(d.current_ctc, 40), expected_ctc: clean(d.expected_ctc, 40),
+      otp_phone: clean(d.otp_phone, 20), notes: clean(d.notes, 1000, true),
+    };
+    const enc = await encryptText(env.APP_SECRET, password);
+    await env.DB.prepare(`INSERT INTO naukri_access (lead_id, login, secret_enc, details, updated_at)
+                          VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+                          ON CONFLICT(lead_id) DO UPDATE SET login = excluded.login, secret_enc = excluded.secret_enc, details = excluded.details,
+                            updated_at = excluded.updated_at, deleted_at = NULL`).bind(lead.id, login, enc, JSON.stringify(details)).run();
+    await env.DB.prepare("UPDATE leads SET welcome_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1").bind(lead.id).run();
+    ctx.waitUntil((async () => {
+      try {
+        if (!(env.SEND_EMAIL && env.NOTIFY_FROM)) return;
+        const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Plan", PLAN_NAMES[lead.plan] || lead.plan], ["Naukri login", login], ["Password", "Saved encrypted. View it on the admin page."],
+          ["Preferred cities", details.cities || "-"], ["Notice period", details.notice || "-"], ["Current CTC", details.current_ctc || "-"], ["Expected CTC", details.expected_ctc || "-"],
+          ["OTP phone", details.otp_phone || "-"], ["Notes", details.notes || "-"], ["Lead ID", String(lead.id)]];
+        const text = `Naukri details received: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n`;
+        const html = cardHtml({ kicker: "Naukri details received", title: `${lead.name} shared their Naukri login`, rows, buttons: [[`${siteUrl(env, url)}/admin/`, "#1F48D1", "Open admin"]], footer: "The password is never sent by email. Open the admin page to view it." });
+        await sendToInboxes(env, (to) => buildMime({ from: `GetShortlisted Clients <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: lead.email, subject: `🔐 Naukri details received | ${lead.name}`, text, html }));
+      } catch (err) { console.error("welcome email failed", err && err.message); }
+    })());
+    return json({ ok: true });
+  }
+
+  /* ---------- Admin (Cloudflare Access) ---------- */
+
+  let certsCache = null;
+  async function adminEmail(request, env, url) {
+    const allowed = String(env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+    if (isLocal(url) && env.DEV_ADMIN_EMAIL) return allowed.includes(env.DEV_ADMIN_EMAIL.toLowerCase()) ? env.DEV_ADMIN_EMAIL.toLowerCase() : "";
+    const token = request.headers.get("Cf-Access-Jwt-Assertion");
+    if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !allowed.length) return "";
+    const team = `https://${String(env.ACCESS_TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+    if (!certsCache || certsCache.exp < Date.now()) {
+      const r = await fetch(`${team}/cdn-cgi/access/certs`);
+      certsCache = { certs: await r.json(), exp: Date.now() + 3600_000 };
+    }
+    const email = await verifyAccessJwt(token, { aud: env.ACCESS_AUD, issuer: team, certs: certsCache.certs });
+    return email && allowed.includes(email) ? email : "";
+  }
+
+  async function handleAdmin(request, env, ctx, url) {
+    const who = await adminEmail(request, env, url);
+    if (!who) return json({ ok: false, error: "Not allowed." }, 403);
+    await ensurePaySchema(env);
+    const path = url.pathname.replace(/^\/api\/admin/, "");
+    if (path === "/clients" && request.method === "GET") {
+      const rows = await env.DB.prepare(`SELECT l.id, l.created_at, l.name, l.phone, l.email, l.plan, l.paid_at, l.paid_amount, l.payment_id, l.referral_code,
+          l.commission_inr, l.commission_status, l.target_role, l.experience, l.resume_name, l.welcome_at,
+          a.login, a.details, a.work_done_at, a.delete_after, a.deleted_at, (a.secret_enc IS NOT NULL) AS has_password
+        FROM leads l LEFT JOIN naukri_access a ON a.lead_id = l.id WHERE l.paid_at IS NOT NULL ORDER BY l.paid_at DESC LIMIT 200`).all();
+      return json({ ok: true, admin: who, mode: mode(env), clients: rows.results || [] });
+    }
+    if (path === "/reveal" && request.method === "POST") {
+      const { lead_id } = await request.json().catch(() => ({}));
+      const row = await env.DB.prepare("SELECT secret_enc, view_log FROM naukri_access WHERE lead_id = ?1").bind(Number(lead_id)).first();
+      if (!row || !row.secret_enc) return json({ ok: false, error: "No password stored (deleted or never shared)." }, 404);
+      const log = `${row.view_log || ""}${new Date().toISOString()} ${who}\n`.slice(-4000);
+      await env.DB.prepare("UPDATE naukri_access SET view_log = ?2 WHERE lead_id = ?1").bind(Number(lead_id), log).run();
+      console.log(`password viewed: lead ${lead_id} by ${who}`);
+      return json({ ok: true, password: await decryptText(env.APP_SECRET, row.secret_enc) });
+    }
+    if (path === "/complete" && request.method === "POST") {
+      const { lead_id } = await request.json().catch(() => ({}));
+      await env.DB.prepare(`UPDATE naukri_access SET work_done_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+          delete_after = strftime('%Y-%m-%dT%H:%M:%SZ','now','+${WORK_DONE_KEEP_DAYS} days') WHERE lead_id = ?1`).bind(Number(lead_id)).run();
+      return json({ ok: true });
+    }
+    if (path === "/delete-now" && request.method === "POST") {
+      const { lead_id } = await request.json().catch(() => ({}));
+      await env.DB.prepare("UPDATE naukri_access SET secret_enc = NULL, deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE lead_id = ?1").bind(Number(lead_id)).run();
+      return json({ ok: true });
+    }
+    if (path === "/resume" && request.method === "GET") {
+      const r = await env.DB.prepare("SELECT filename, mime, data FROM resumes WHERE lead_id = ?1 ORDER BY id DESC LIMIT 1").bind(Number(url.searchParams.get("lead"))).first();
+      if (!r) return json({ ok: false, error: "No resume." }, 404);
+      return new Response(r.data, { headers: { "Content-Type": r.mime, "Content-Disposition": `attachment; filename="${String(r.filename).replace(/"/g, "")}"`, "Cache-Control": "no-store" } });
+    }
+    return json({ ok: false, error: "Not found" }, 404);
+  }
+
+  /* ---------- Zoho connect (one click by the Zoho account owner/admin) ---------- */
+
+  async function handleConnect(request, env, url) {
+    const who = await adminEmail(request, env, url);
+    if (!who) return json({ ok: false, error: "Not allowed. Open this from the admin page." }, 403);
+    if (!env.ZOHO_CLIENT_ID || !env.ZOHO_ACCOUNT_ID || !env.APP_SECRET) return json({ ok: false, error: "Add ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_ACCOUNT_ID and APP_SECRET first." }, 400);
+    const z = zoho(env, url);
+    const ts = String(Date.now());
+    const state = `${ts}.${(await hmacHex(env.APP_SECRET, `oauth:${ts}`)).slice(0, 32)}`;
+    const scope = ["payments.CREATE", "payments.READ"].map((s) => `${z.scopePrefix}.${s}`).join(",");
+    const q = new URLSearchParams({ scope, client_id: env.ZOHO_CLIENT_ID, soid: `${z.soid}.${z.accountId}`, response_type: "code",
+      redirect_uri: `${siteUrl(env, url)}/api/zoho/callback`, access_type: "offline", prompt: "consent", state });
+    return redirect(`${z.accounts}/oauth/v2/org/auth?${q}`);
+  }
+
+  async function handleCallback(url, env) {
+    const page = (title, msg) => new Response(`<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><body style="font-family:system-ui;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.6"><h1>${esc(title)}</h1><p>${msg}</p><p><a href="/admin/">Back to admin</a></p>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+    const [ts, sig] = String(url.searchParams.get("state") || "").split(".");
+    if (!ts || !sig || Date.now() - Number(ts) > 15 * 60_000 || !safeEqual((await hmacHex(env.APP_SECRET, `oauth:${ts}`)).slice(0, 32), sig)) return page("Link expired", "Please click “Connect Zoho” again on the admin page.");
+    const code = url.searchParams.get("code");
+    if (!code) return page("Not connected", `Zoho said: ${esc(url.searchParams.get("error") || "no code")}`);
+    const z = zoho(env, url);
+    const res = await fetch(`${z.accounts}/oauth/v2/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: env.ZOHO_CLIENT_ID, client_secret: env.ZOHO_CLIENT_SECRET, redirect_uri: `${siteUrl(env, url)}/api/zoho/callback`, grant_type: "authorization_code" }) });
+    const data = await res.json().catch(() => ({}));
+    if (!data.refresh_token) return page("Not connected", `Zoho did not return a refresh token (${esc(data.error || res.status)}). Make sure you are the Zoho Payments owner/admin and try again.`);
+    await ensurePaySchema(env);
+    await kvSet(env, `zoho_refresh_${mode(env)}`, await encryptText(env.APP_SECRET, data.refresh_token));
+    tokenCache = null;
+    return page("Zoho connected ✅", `Payments are connected in <b>${esc(mode(env))}</b> mode. You can close this page.`);
+  }
+
+  /* ---------- Fake Zoho for local tests (ZOHO_MOCK=1 on localhost only) ---------- */
+
+  async function handleMock(request, env, url) {
+    if (!mockOn(env, url)) return json({ ok: false, error: "Not found" }, 404);
+    await ensurePaySchema(env);
+    const p = url.pathname.replace(/^\/api\/__zoho_mock/, "");
+    if (p === "/oauth/v2/token") return json({ access_token: `mock-access-${Date.now()}`, expires_in: 3600 });
+    if (!/^Zoho-oauthtoken mock-access-/.test(request.headers.get("Authorization") || "") && !p.startsWith("/hostedcheckout/")) return json({ code: 57, message: "invalid oauth token" }, 401);
+    if (p === "/paymentsessions" && request.method === "POST") {
+      const body = await request.json();
+      const sid = `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+      const key = `ak_${crypto.randomUUID().replace(/-/g, "")}`;
+      await env.DB.prepare("INSERT INTO zoho_mock (session_id, access_key, body) VALUES (?1, ?2, ?3)").bind(sid, key, JSON.stringify(body)).run();
+      return json({ code: 0, message: "success", payments_session: { payments_session_id: sid, access_key: key, amount: body.amount.toFixed(2), currency: "INR", status: "created" } }, 201);
+    }
+    const mRetrieve = /^\/paymentsessions\/(\w+)$/.exec(p);
+    if (mRetrieve) {
+      const r = await env.DB.prepare("SELECT * FROM zoho_mock WHERE session_id = ?1").bind(mRetrieve[1]).first();
+      if (!r) return json({ code: 1, message: "not found" }, 404);
+      const b = JSON.parse(r.body);
+      const amount = r.status === "tampered" ? 1 : b.amount;
+      return json({ code: 0, payments_session: { payments_session_id: r.session_id, status: r.status === "tampered" ? "succeeded" : r.status, amount: Number(amount).toFixed(2),
+        payments: r.payment_id ? [{ payment_id: r.payment_id, status: r.status === "failed" ? "failed" : "succeeded", amount: Number(amount).toFixed(2) }] : [] } });
+    }
+    const mCheckout = /^\/hostedcheckout\/(\w+)$/.exec(p);
+    if (mCheckout) {
+      // ?outcome=success|failed|pending|tampered simulates what the customer does on Zoho's page.
+      const r = await env.DB.prepare("SELECT * FROM zoho_mock WHERE access_key = ?1").bind(mCheckout[1]).first();
+      if (!r) return new Response("unknown session", { status: 404 });
+      const outcome = url.searchParams.get("outcome") || "success";
+      const b = JSON.parse(r.body);
+      const pid = outcome === "pending" ? "" : `pay_${Date.now()}`;
+      const status = outcome === "success" ? "succeeded" : outcome === "tampered" ? "tampered" : outcome === "pending" ? "created" : "failed";
+      await env.DB.prepare("UPDATE zoho_mock SET status = ?2, payment_id = ?3 WHERE session_id = ?1").bind(r.session_id, status, pid || null).run();
+      const params = { payments_session_id: r.session_id, payment_session_status: outcome === "success" || outcome === "tampered" ? "succeeded" : outcome === "pending" ? "in_progress" : "failed",
+        payment_id: pid, payment_status: outcome === "failed" ? "failed" : outcome === "pending" ? "" : "succeeded", amount: Number(b.amount).toFixed(3), mandate_id: "",
+        udf1: b.configurations.hosted_checkout_parameters.udf1 || "", udf2: "", udf3: "", udf4: "", udf5: "" };
+      params.signature = await hmacHex("mock-signing-key", returnSignatureBase(params));
+      const target = outcome === "failed" ? b.configurations.hosted_checkout_parameters.failure_url : b.configurations.hosted_checkout_parameters.success_url;
+      const q = new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v !== "")));
+      return redirect(`${target}?${q}`);
+    }
+    return json({ ok: false, error: "mock: unknown route" }, 404);
+  }
+
+  /* ---------- Daily cleanup (cron) ---------- */
+
+  async function cleanup(env) {
+    await ensurePaySchema(env);
+    const r = await env.DB.prepare(`UPDATE naukri_access SET secret_enc = NULL, deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        WHERE secret_enc IS NOT NULL AND ((delete_after IS NOT NULL AND delete_after < strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+           OR created_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-${HARD_DELETE_DAYS} days'))`).run();
+    await env.DB.prepare("DELETE FROM app_kv WHERE k LIKE 'zoho_access_%' AND exp < ?1").bind(Date.now()).run();
+    return (r.meta && r.meta.changes) || 0;
+  }
+
+  /** Router for everything payment-related. Returns null when the path isn't ours. */
+  async function route(request, env, ctx, url) {
+    const p = url.pathname;
+    if (p === "/api/pay" && request.method === "GET") return handlePay(url, env);
+    if (p === "/api/pay/return" && request.method === "GET") return handleReturn(url, env, ctx);
+    if (p === "/api/pay/status" && request.method === "GET") return handleStatus(url, env, ctx);
+    if (p === "/api/zoho/webhook" && request.method === "POST") return handleWebhook(request, env, ctx, url);
+    if (p === "/api/zoho/connect") return handleConnect(request, env, url);
+    if (p === "/api/zoho/callback") return handleCallback(url, env);
+    if (p === "/api/welcome") return handleWelcome(request, env, ctx, url);
+    if (p.startsWith("/api/admin/")) return handleAdmin(request, env, ctx, url);
+    if (p.startsWith("/api/__zoho_mock")) return handleMock(request, env, url);
+    return null;
+  }
+
+  return { route, payLinkFor, cleanup, enabled, ensurePaySchema };
+}
