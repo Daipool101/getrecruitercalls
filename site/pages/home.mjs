@@ -1,4 +1,5 @@
 import { leadForm, faqList, faqSchema, serviceSchema, pricingCards, waButton } from "../layout.mjs";
+import { COPY } from "../copy.mjs";
 import { ICON } from "../icons.mjs";
 import { POPULAR, guideLinks } from "../guides.mjs";
 import { SITE, PLANS, inr, REFERRAL_PERCENT } from "../config.mjs";
@@ -14,7 +15,7 @@ export const HOME_FAQS = [
   },
   {
     q: "How much does Naukri profile optimization cost?",
-    a: `<p>Our <b>${MAKEOVER.name}</b> (Naukri profile + ATS resume) is <b>${inr(MAKEOVER.price)}</b>. Our <b>${DFY.name}</b>, where we also manage your profile and apply to relevant jobs for you for 1 month, is <b>${inr(DFY.price)}</b>. We confirm everything with you on WhatsApp before you pay.</p>`,
+    a: `<p>Our <b>${MAKEOVER.name}</b> (Naukri profile + ATS resume) is <b>${inr(MAKEOVER.price)}</b>. Our <b>${DFY.name}</b>, where we also manage your profile and apply to relevant jobs for you for 1 month, is <b>${inr(DFY.price)}</b>. ${COPY.priceFaqEnd}</p>`,
   },
   {
     q: "Why do you only work on Naukri and not LinkedIn or other job sites?",
@@ -26,7 +27,7 @@ export const HOME_FAQS = [
   },
   {
     q: "Why do you need my Naukri login?",
-    a: "<p>Naukri profiles don’t have a shareable public link. On the form we ask only for your Naukri login email or mobile. <b>We never ask for your password on this website.</b> We ask for it privately on WhatsApp after you choose a plan, and we recommend you change it once we’re done.</p>",
+    a: COPY.loginFaq,
   },
   {
     q: "Can you apply to jobs on my behalf?",
@@ -99,9 +100,9 @@ const body = `
       <h2>Upload your resume. We’ll get recruiters calling.</h2>
       <p>A real person messages you on WhatsApp within 24 hours to confirm your plan and get started.</p>
       <ul class="ticks">
-        <li>Plan confirmed on WhatsApp before you pay</li>
+        <li>${COPY.tickPay}</li>
         <li>Upload your resume straight from your phone</li>
-        <li>Your Naukri password is never typed on this website</li>
+        <li>${COPY.tickPassword}</li>
         <li>Explained in English or Hindi</li>
       </ul>
     </div>

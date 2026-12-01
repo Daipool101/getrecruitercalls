@@ -171,11 +171,29 @@ export function createPayments(deps) {
     };
   }
 
-  /** Payments are live only when switched on AND every required secret exists. */
-  function enabled(env, url) {
-    if (env.PAYMENTS_ENABLED !== "1" || !env.APP_SECRET) return false;
-    if (mockOn(env, url)) return true;
-    return !!(env.ZOHO_ACCOUNT_ID && env.ZOHO_CLIENT_ID && env.ZOHO_CLIENT_SECRET);
+  /**
+   * Payment mode: "off" | "test" | "live".
+   *   PAYMENTS_ENABLED "1"    → live for every visitor at full plan prices
+   *   PAYMENTS_ENABLED "test" → ONLY leads whose email is in TEST_EMAILS get the checkout, at TEST_AMOUNT_INR (default ₹1).
+   *                             Everyone else sees the site exactly as when payments are off.
+   * Anything missing (APP_SECRET or Zoho keys) → "off".
+   */
+  function payMode(env, url) {
+    const m = env.PAYMENTS_ENABLED === "1" ? "live" : env.PAYMENTS_ENABLED === "test" ? "test" : "off";
+    if (m === "off" || !env.APP_SECRET) return "off";
+    if (mockOn(env, url)) return m;
+    return env.ZOHO_ACCOUNT_ID && env.ZOHO_CLIENT_ID && env.ZOHO_CLIENT_SECRET ? m : "off";
+  }
+  const enabled = (env, url) => payMode(env, url) !== "off";
+  const testEmails = (env) => String(env.TEST_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const isTestLead = (env, lead) => !!lead && testEmails(env).includes(String(lead.email || "").toLowerCase());
+  const testAmount = (env) => { const n = Math.round(Number(env.TEST_AMOUNT_INR)); return n >= 1 && n <= 100 ? n : 1; };
+  /** Can this lead pay right now, and how much? null = no checkout for this lead. */
+  function checkoutFor(env, url, lead) {
+    const m = payMode(env, url);
+    if (m === "live") return { amount: null, test: false };
+    if (m === "test" && isTestLead(env, lead)) return { amount: testAmount(env), test: true };
+    return null;
   }
 
   async function ensurePaySchema(env) {
@@ -276,9 +294,9 @@ export function createPayments(deps) {
   async function welcomeUrl(env, url, leadId) { return `${siteUrl(env, url)}/welcome/?l=${leadId}&t=${await welcomeToken(env.APP_SECRET, leadId)}`; }
   async function payUrl(env, url, leadId) { return `${siteUrl(env, url)}/api/pay?l=${leadId}&s=${await payToken(env.APP_SECRET, leadId)}`; }
 
-  /** Pay link for a freshly saved lead (null when payments are off). */
-  async function payLinkFor(env, url, leadId) {
-    if (!leadId || !enabled(env, url)) return null;
+  /** Pay link for a freshly saved lead (null when payments are off, or in test mode for non-test emails). */
+  async function payLinkFor(env, url, leadId, email = "") {
+    if (!leadId || !checkoutFor(env, url, { email })) return null;
     return payUrl(env, url, leadId);
   }
 
@@ -292,8 +310,11 @@ export function createPayments(deps) {
     const lead = await leadWithToken(env, leadId, url.searchParams.get("s"), "pay");
     if (!lead) return fail("invalid");
     if (lead.paid_at) return redirect(await welcomeUrl(env, url, lead.id));
+    const co = checkoutFor(env, url, lead);
+    if (!co) return redirect("/contact/"); // test mode: only test emails can pay
     const plan = PLAN_PRICES[lead.plan] ? lead.plan : "makeover";
-    const amount = PLAN_PRICES[plan];
+    const amount = co.test ? co.amount : PLAN_PRICES[plan];
+    const payMode_ = (zoho(env, url).mock ? "mock" : mode(env)) + (co.test ? "-test" : "");
 
     const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE lead_id = ?1 AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')").bind(lead.id).first();
     if (recent && recent.n >= SESSIONS_PER_LEAD_PER_HOUR) return fail("busy");
@@ -330,7 +351,7 @@ export function createPayments(deps) {
     const key = session && session.access_key;
     if (!sid || !key) { console.error("Zoho session missing id/access_key", JSON.stringify(session).slice(0, 300)); return fail("error"); }
     await env.DB.prepare("INSERT INTO payments (lead_id, session_id, plan, amount_inr, mode) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(lead.id, String(sid), plan, amount, zoho(env, url).mock ? "mock" : mode(env)).run();
+      .bind(lead.id, String(sid), plan, amount, payMode_).run();
     return redirect(`${zoho(env, url).checkout}${encodeURIComponent(key)}`);
   }
 
@@ -371,8 +392,8 @@ export function createPayments(deps) {
                       WHERE id = ?1 AND paid_at IS NULL`).bind(row.lead_id, row.amount_inr, paymentId || null, row.plan),
     ]);
     if (!(l.meta && l.meta.changes)) return; // already marked paid (return URL + webhook both arrive): do nothing twice
-    // Referral: commission becomes payable now, at 20% of the plan actually paid.
-    await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = CAST(ROUND(?2 * 0.2) AS INTEGER)
+    // Referral: commission becomes payable now, at 20% of the plan actually paid (never for ₹1 test payments).
+    if (!String(row.mode).endsWith("-test")) await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = CAST(ROUND(?2 * 0.2) AS INTEGER)
                           WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, row.amount_inr).run();
     const lead = await env.DB.prepare("SELECT * FROM leads WHERE id = ?1").bind(row.lead_id).first();
     ctx.waitUntil(emailPaid(env, url, lead, row, paymentId));
@@ -575,8 +596,11 @@ export function createPayments(deps) {
   /* ---------- Zoho connect (one click by the Zoho account owner/admin) ---------- */
 
   async function handleConnect(request, env, url) {
-    const who = await adminEmail(request, env, url);
-    if (!who) return json({ ok: false, error: "Not allowed. Open this from the admin page." }, 403);
+    // Either a signed-in admin (Cloudflare Access) or the secret setup link: /api/zoho/connect?key=<SETUP_KEY>
+    const key = url.searchParams.get("key") || "";
+    const viaKey = !!env.SETUP_KEY && String(env.SETUP_KEY).length >= 16 && safeEqual(key, env.SETUP_KEY);
+    const who = viaKey ? "setup-key" : await adminEmail(request, env, url);
+    if (!who) return json({ ok: false, error: "Not allowed. Use the setup link or open this from the admin page." }, 403);
     if (!env.ZOHO_CLIENT_ID || !env.ZOHO_ACCOUNT_ID || !env.APP_SECRET) return json({ ok: false, error: "Add ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_ACCOUNT_ID and APP_SECRET first." }, 400);
     const z = zoho(env, url);
     const ts = String(Date.now());
@@ -675,5 +699,5 @@ export function createPayments(deps) {
     return null;
   }
 
-  return { route, payLinkFor, cleanup, enabled, ensurePaySchema };
+  return { route, payLinkFor, cleanup, enabled, payMode, ensurePaySchema };
 }

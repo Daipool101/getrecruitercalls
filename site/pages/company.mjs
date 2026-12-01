@@ -1,4 +1,5 @@
 import { leadForm, faqList, faqSchema, ctaBand, breadcrumbSchema, breadcrumbs, esc, waButton } from "../layout.mjs";
+import { COPY } from "../copy.mjs";
 import { HOME_FAQS } from "./home.mjs";
 import { SITE, PLANS, inr, REFERRAL_PERCENT } from "../config.mjs";
 import { guideLinks } from "../guides.mjs";
@@ -94,9 +95,9 @@ ${ctaBand()}`,
 const contactCrumbs = [{ name: "Home", path: "/" }, { name: "Contact", path: "/contact/" }];
 const CONTACT_FAQS = [
   { q: "How quickly will you reply?", a: "<p>Within 24 hours on WhatsApp, usually much sooner during working hours. Keep your phone handy after you submit the form.</p>" },
-  { q: "Do I pay now?", a: "<p>No. Filling the form doesn’t charge anything. We first confirm your plan, target role and cities on WhatsApp, then share the payment details. Work starts once payment is received.</p>" },
+  { q: "Do I pay now?", a: COPY.payNowFaq },
   { q: "What if I don’t have my resume handy?", a: "<p>We need your current resume to start. Even an old one is fine. You can download it from your Naukri profile (Resume section) on your phone and upload it here.</p>" },
-  { q: "Is my information safe?", a: "<p>Yes. We use your details only to provide the service, never sell them, and never ask for your password on this website. See our <a href=\"/privacy-policy/\">Privacy Policy</a>.</p>" },
+  { q: "Is my information safe?", a: COPY.safeFaq },
 ];
 
 const contact = {
@@ -132,7 +133,7 @@ ${hero(contactCrumbs, "Get started", "Get your Naukri profile & resume optimized
         <li><strong>We serve:</strong> job seekers across India, fully online</li>
       </ul>
       <h2>Your data is safe</h2>
-      <p>We use your details only to provide our service. Your Naukri password is <b>never</b> typed on this website. We ask for it privately on WhatsApp after you choose a plan. We never sell your data. Read our <a href="/privacy-policy/">Privacy Policy</a>.</p>
+      <p>${COPY.contactSafe} Read our <a href="/privacy-policy/">Privacy Policy</a>.</p>
     </div>
     <div id="get-started">
       ${leadForm({ heading: "Get shortlisted on Naukri", sub: "Takes 60 seconds. We reply on WhatsApp within 24 hours." })}
@@ -152,7 +153,7 @@ ${hero(contactCrumbs, "Get started", "Get your Naukri profile & resume optimized
 const EXTRA_FAQS = [
   {
     q: "What details do I need to share?",
-    a: "<p>Your name, WhatsApp number, email, your resume (PDF or Word upload) and/or your Naukri login email or mobile, your experience and the role you are targeting. That’s it. No password on the website.</p>",
+    a: COPY.collectFaq,
   },
   {
     q: "Why can’t I just send my Naukri profile link?",
@@ -160,7 +161,7 @@ const EXTRA_FAQS = [
   },
   {
     q: "Is it safe to share my Naukri login?",
-    a: "<p>We only ask for your password privately on WhatsApp after you choose a plan, use it only to update your profile and apply to jobs you agreed to, and never store it on this website. We recommend changing your password once the work is done.</p>",
+    a: COPY.passwordFaq,
   },
   {
     q: "Do you help with LinkedIn too?",
@@ -226,7 +227,7 @@ ${hero(privacyCrumbs, "", "Privacy Policy", `Last updated: 21 November 2026`)}
   <li>Your browser user-agent and a one-way hashed (non-reversible) version of your IP address, used only to prevent spam and abuse</li>
   <li>Basic, aggregated technical logs from our hosting provider (Cloudflare) for security and performance</li>
 </ul>
-<p>Our website does <strong>not</strong> ask for or store your Naukri password, bank details or government ID numbers. If you choose a plan where we update your profile or apply to jobs for you, we ask for your Naukri password privately on WhatsApp, use it only for the work you agreed to, and do not keep it after the work ends. You can change your password at any time.</p>
+${COPY.privacyPassword}
 
 <h2>2. How we use your information</h2>
 <ul>
@@ -309,13 +310,13 @@ ${hero(termsCrumbs, "", "Terms of Service", "Last updated: 21 November 2026")}
 <p>${esc(SITE.name)} is an independent service. We are not affiliated with, endorsed by, or partnered with Naukri.com or Info Edge (India) Ltd. “Naukri” is a trademark of its respective owner and is used only to describe the platform our Services relate to. You remain the owner of your Naukri account and are responsible for following Naukri’s own terms of use.</p>
 
 <h2>3A. Account access you authorise</h2>
-<p>For plans where we update your profile or apply to jobs for you, you authorise us to log in to your Naukri account for that purpose only. You share your password privately (never through our website form), we act only within the role, location and salary preferences agreed with you, and you can withdraw this permission at any time by changing your password. We recommend changing your password once the Services end.</p>
+${COPY.terms3a}
 
 <h2>4. Your responsibilities</h2>
 <ul>
   <li>Provide true, accurate and complete information about your education, experience and skills.</li>
   <li>Review all content we provide before using it, and only publish what is true.</li>
-  <li>Never enter passwords in our website form. Share account access only in the way described in section 3A.</li>
+  <li>${COPY.termsNever}</li>
   <li>Use the website lawfully and do not submit spam, false information or someone else’s details without permission.</li>
 </ul>
 

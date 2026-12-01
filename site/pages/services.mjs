@@ -1,4 +1,5 @@
 import { leadForm, faqList, faqSchema, ctaBand, serviceSchema, breadcrumbSchema, breadcrumbs, esc, pricingCards, waButton } from "../layout.mjs";
+import { COPY } from "../copy.mjs";
 import { PLANS, inr, SITE } from "../config.mjs";
 import { guideLinks } from "../guides.mjs";
 
@@ -56,7 +57,7 @@ ${ctaBand(cta)}`;
 
 const LOGIN_FAQ = {
   q: "Do you need my Naukri login?",
-  a: "<p>Yes, to to update your profile for you. Naukri profiles have no shareable link. The form asks only for your Naukri login email or mobile. <b>We never ask for your password on this website</b>; we ask for it privately on WhatsApp after you choose a plan. Change it once we’re done if you like.</p>",
+  a: COPY.servicesLoginFaq,
 };
 
 const naukri = servicePage({
@@ -83,7 +84,7 @@ const naukri = servicePage({
   faqs: [
     { q: "What do you change in my Naukri profile?", a: "<p>Resume headline, key skills, profile summary, employment details, projects, IT skills and desired career profile, plus a matching ATS-friendly resume.</p>" },
     LOGIN_FAQ,
-    { q: `How much does it cost?`, a: `<p>${inr(MAKEOVER.price)} for the ${MAKEOVER.name}. Want us to apply to jobs for you as well? The <a href="${DFY.url}">${DFY.name}</a> is ${inr(DFY.price)}. We confirm everything on WhatsApp before you pay.</p>` },
+    { q: `How much does it cost?`, a: `<p>${inr(MAKEOVER.price)} for the ${MAKEOVER.name}. Want us to apply to jobs for you as well? The <a href="${DFY.url}">${DFY.name}</a> is ${inr(DFY.price)}. ${COPY.servicesPriceEnd}</p>` },
     { q: "Will this guarantee a job?", a: "<p>No honest service can. We remove the reasons recruiters aren’t finding you. Interviews and offers still depend on your skills and the market.</p>" },
   ],
   cta: { title: "Let recruiters find your profile", text: "Upload your resume and pick a plan. We’ll take it from there." },
@@ -119,7 +120,7 @@ const naukri = servicePage({
     <div class="section-head mt-44"><span class="kicker">How it works</span><h2>You share. We fix. Recruiters call.</h2></div>
     <ol class="ref-steps">
       <li><b>Share your details</b><span>Upload your resume, add your Naukri login email and pick a plan. Takes 60 seconds.</span></li>
-      <li><b>We confirm on WhatsApp</b><span>Within 24 hours we confirm your target role, cities and plan, and share payment details.</span></li>
+      <li><b>${COPY.stepTwoTitle}</b><span>${COPY.stepTwoText}</span></li>
       <li><b>We rewrite and update</b><span>Your headline, key skills, summary, employment details, preferences and resume. Written by a person, not a template.</span></li>
       <li><b>You start getting noticed</b><span>Many candidates see more profile views and recruiter calls within about a week.</span></li>
     </ol>
@@ -276,9 +277,9 @@ const resume = servicePage({
 /* ---------------- Pricing ---------------- */
 
 const PRICING_FAQS = [
-  { q: "What happens after I fill the form?", a: "<p>We message you on WhatsApp within 24 hours to confirm your plan, target role and city, and share the payment details. Work starts once payment is received.</p>" },
+  { q: "What happens after I fill the form?", a: COPY.afterFormFaq },
   { q: `What’s the difference between ${MAKEOVER.name} and ${DFY.name}?`, a: `<p>${MAKEOVER.name} (${inr(MAKEOVER.price)}) fixes your Naukri profile and resume, and you continue applying yourself. ${DFY.name} (${inr(DFY.price)}) includes all of that, and we also manage your Naukri profile and apply to relevant jobs for you for 1 month.</p>` },
-  { q: "How do I pay?", a: "<p>We share the payment details on WhatsApp after confirming your plan. Work starts once payment is received.</p>" },
+  { q: "How do I pay?", a: COPY.howPayFaq },
   LOGIN_FAQ,
   { q: "Do you guarantee a job or a number of calls?", a: "<p>No. Hiring depends on employers, the market and your interviews. We make sure your profile and resume are not the reason recruiters skip you. Many candidates see more calls within about a week.</p>" },
 ];
@@ -322,8 +323,8 @@ const pricing = {
 
     <div class="section-head center mt-44"><span class="kicker">After you fill the form</span><h2>What happens next</h2></div>
     <ol class="ref-steps">
-      <li><b>We message you on WhatsApp within 24 hours</b><span>We confirm your plan, target role and cities, and answer your questions.</span></li>
-      <li><b>You pay</b><span>We share the payment details on WhatsApp. Work starts once payment is received.</span></li>
+      <li><b>${COPY.pricingStep1[0]}</b><span>${COPY.pricingStep1[1]}</span></li>
+      <li><b>${COPY.pricingStep2[0]}</b><span>${COPY.pricingStep2[1]}</span></li>
       <li><b>We do the work</b><span>We rewrite your Naukri profile and resume. On Done-For-You, we also apply to relevant jobs for 1 month.</span></li>
       <li><b>You get noticed</b><span>Many candidates see more profile views and recruiter calls within about a week.</span></li>
     </ol>

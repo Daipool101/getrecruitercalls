@@ -27,6 +27,17 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
+## Chosen path (2 Dec 2026): LIVE Zoho, private ₹1 test mode, no sandbox
+- `ZOHO_ENV: "live"`, `PAYMENTS_ENABLED: "test"` → only emails in the `TEST_EMAILS` secret get the checkout, at `TEST_AMOUNT_INR`
+  (default ₹1). Everyone else sees the site exactly as today. Test payments are labelled [TEST], never earn referral commission.
+- Zoho is connected with a secret setup link: `https://getshortlisted.in/api/zoho/connect?key=<SETUP_KEY>` (Nishit opens it,
+  logs in to Zoho as the owner, clicks Accept). Cloudflare Access for /admin/ can be set up later.
+- Go live for everyone = one commit by Claude: `PAYMENTS_ENABLED: "1"` (wrangler.jsonc) + `paymentsLive: true`
+  (site/config.mjs, switches all website wording via site/copy.mjs).
+- Live test checklist (each ₹1): UPI success · UPI cancelled/declined then retry · card success · close the tab right after paying
+  (webhook confirms) · open checkout and abandon, pay later from the email link · "I don't know my password" · Done-For-You plan ·
+  mobile + desktop · back button / refresh on the return page (no double charge, one PAID email).
+
 ## Setup (owner, one time)
 ### A. Zoho (Nishit = Zoho Payments owner/admin)
 1. Email **support@zohopayments.com**: "Please enable Zoho Payments Sandbox for our account (org ID shown in our dashboard URL). We are integrating hosted checkout on getshortlisted.in." → sandbox portal: https://paymentssandbox.zoho.in

@@ -15,6 +15,9 @@ export const SITE = {
   location: "Mumbai, Maharashtra, India",
   founders: ["Akash Jaiswal", "Sahil"],
   locale: "en_IN",
+  // Online payments live for EVERY visitor? Switches the site wording (site/copy.mjs). Flip together with
+  // PAYMENTS_ENABLED "1" in wrangler.jsonc. While testing (PAYMENTS_ENABLED "test") keep this false.
+  paymentsLive: false,
   themeColor: "#1F48D1",
   ogImage: "/img/share-blue.jpg",
   // Add real profile URLs when you have them (used in schema "sameAs" + footer). Leave empty to hide.

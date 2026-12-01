@@ -193,7 +193,7 @@ async function handleLead(request, env, ctx) {
     ]);
     const existing = dup && dup.results && dup.results[0];
     if (existing) {
-      const payUrl = await payments.payLinkFor(env, new URL(request.url), existing.id);
+      const payUrl = await payments.payLinkFor(env, new URL(request.url), existing.id, lead.email);
       return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true, ...(payUrl ? { pay_url: payUrl } : {}) });
     }
     const n = ipRow && ipRow.results && ipRow.results[0] ? ipRow.results[0].n : 0;
@@ -230,7 +230,7 @@ async function handleLead(request, env, ctx) {
   }
 
   // Payments on: the customer goes straight to Zoho's secure checkout; the same link is in the lead email for follow-ups.
-  const payUrl = await payments.payLinkFor(env, new URL(request.url), leadId);
+  const payUrl = await payments.payLinkFor(env, new URL(request.url), leadId, lead.email);
   if (payUrl) lead.pay_url = payUrl;
   ctx.waitUntil(notifyOwner(env, lead, leadId, resume));
   return reply(200, { ok: true, id: leadId || null, source: lead.lead_source, ...(payUrl ? { pay_url: payUrl } : {}) });

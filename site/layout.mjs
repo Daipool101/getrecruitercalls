@@ -1,4 +1,5 @@
 import { SITE, NAV, EXPERIENCE_OPTIONS, PLANS, inr, REFERRAL_PERCENT } from "./config.mjs";
+import { COPY } from "./copy.mjs";
 import { logoMark, WORDMARK } from "./brand.mjs";
 
 export const esc = (s = "") =>
@@ -177,7 +178,7 @@ export function leadForm({ heading = "Get shortlisted on Naukri", sub = "Takes 6
   <div class="field">
     <label for="${id("login")}">Naukri login email or mobile</label>
     <input id="${id("login")}" name="naukri_login" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="The email / mobile you use on Naukri">
-    <p class="hint lock">Naukri profiles have no shareable link, so we update yours from inside your account. <b>Never type your password here.</b> We ask for it only on WhatsApp, after you choose a plan.</p>
+    <p class="hint lock">${COPY.formLock}</p>
   </div>
   <div class="field-row">
     <div class="field">
@@ -242,7 +243,7 @@ export function pricingCards({ formPath = "", from = "pricing" } = {}) {
     </div>
   </article>`).join("")}
 </div>
-<p class="plans-note">Fill the form and we’ll confirm your plan on WhatsApp within 24 hours, before you pay. Results depend on your experience, skills and the job market, so no honest service can guarantee a job.</p>`;
+<p class="plans-note">${COPY.plansNote}</p>`;
 }
 
 export function ctaBand({ title = "Ready to get shortlisted?", text = "Upload your resume and pick a plan. We fix your Naukri profile, or run your whole job search for you." } = {}) {
