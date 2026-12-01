@@ -24,6 +24,7 @@ import {
   SOURCE, SOURCE_LABEL, REFERRAL_RATE, codeBase, codeCandidates, normalizeCode, cleanReferralInput, localMobile, classifyReferral, inr,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
+import { storeResume, migrateResumes } from "./resumes.js";
 
 const MAX = { name: 80, phone: 20, email: 120, login: 120, experience: 40, plan: 40, target_role: 120, message: 1500, utm: 100, page: 200 };
 const EXPERIENCE_OPTIONS = ["Fresher (0-1 yr)", "1-3 yrs", "3-6 yrs", "6-10 yrs", "10-15 yrs", "15+ yrs"];
@@ -79,6 +80,8 @@ export default {
   // Daily cron (wrangler.jsonc → triggers): wipes stored Naukri passwords that are past their delete date.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(payments.cleanup(env).then((n) => console.log(`cleanup: ${n} password(s) deleted`)).catch((e) => console.error("cleanup failed", e)));
+    // Also moves resumes still stored inside D1 over to R2 (a batch per run until none are left).
+    ctx.waitUntil(migrateResumes(env, 200).then((n) => n && console.log(`moved ${n} resume(s) to R2`)).catch((e) => console.error("resume move failed", e)));
   },
 };
 
@@ -220,10 +223,7 @@ async function handleLead(request, env, ctx) {
       lead.referral_note || null, lead.commission_inr || 0, lead.commission_inr ? "pending" : null, phoneLocal || null
     ).run();
     leadId = res.meta && res.meta.last_row_id;
-    if (leadId && resume) {
-      await env.DB.prepare("INSERT INTO resumes (lead_id, filename, mime, size, data) VALUES (?1, ?2, ?3, ?4, ?5)")
-        .bind(leadId, resume.name, resume.mime, resume.size, resume.bytes).run();
-    }
+    if (leadId && resume) await storeResume(env, leadId, resume); // R2, or D1 if R2 is unavailable
   } catch (err) {
     console.error("D1 insert failed", err);
     // Still try to email the lead so it is never lost.

@@ -242,6 +242,31 @@ ok(cron.status === 200 && after.secret_enc === null && after.deleted_at, "daily 
 const rev2 = await admin("reveal", { lead_id: Number(L) });
 ok(!rev2.ok, "deleted password can no longer be revealed");
 
+// ---------- 11b. Resumes in R2 ----------
+console.log("Resumes in R2");
+const same = (buf, bytes) => Buffer.compare(Buffer.from(buf), Buffer.from(bytes)) === 0;
+let rr = sqlLocal(`SELECT r2_key, length(data) AS n FROM resumes WHERE lead_id = ${a.id}`)[0];
+ok(rr && rr.r2_key === `resumes/${a.id}/cv.pdf` && rr.n === 0, "new resume stored in R2 (database keeps only a pointer)");
+let dl = await get(`/api/admin/resume?lead=${a.id}`);
+ok(dl.status === 200 && same(await dl.arrayBuffer(), PDF), "admin download returns the exact uploaded file from R2");
+const LEGACY = new Uint8Array([...new TextEncoder().encode("%PDF-1.4 legacy resume "), ...new Uint8Array(300).fill(65), ...new TextEncoder().encode(" %%EOF")]);
+const legacyHex = Buffer.from(LEGACY).toString("hex");
+sqlLocal(`INSERT INTO resumes (lead_id, filename, mime, size, data) VALUES (${f.id}, 'Old Resume.pdf', 'application/pdf', ${LEGACY.length}, X'${legacyHex}')`);
+dl = await get(`/api/admin/resume?lead=${f.id}`);
+ok(dl.status === 200 && same(await dl.arrayBuffer(), LEGACY), "older resume still stored in D1 downloads correctly");
+const mv = await admin("move-resumes", {});
+ok(mv.ok && mv.r2 && mv.moved >= 1, `old resumes moved to R2 (${mv.moved})`);
+rr = sqlLocal(`SELECT r2_key, length(data) AS n FROM resumes WHERE lead_id = ${f.id} ORDER BY id DESC LIMIT 1`)[0];
+ok(rr.r2_key === `resumes/${f.id}/Old_Resume.pdf` && rr.n === 0, "moved resume: pointer saved, space freed in D1");
+dl = await get(`/api/admin/resume?lead=${f.id}`);
+ok(dl.status === 200 && same(await dl.arrayBuffer(), LEGACY), "moved resume downloads byte-for-byte identical from R2");
+ok((await admin("move-resumes", {})).moved === 0, "running the move again changes nothing");
+sqlLocal(`INSERT INTO resumes (lead_id, filename, mime, size, data) VALUES (${g.id}, 'cron.pdf', 'application/pdf', ${LEGACY.length}, X'${legacyHex}')`);
+await get("/cdn-cgi/handler/scheduled?cron=30+21+*+*+*");
+await new Promise((r) => setTimeout(r, 1500));
+ok(sqlLocal(`SELECT r2_key FROM resumes WHERE lead_id = ${g.id} ORDER BY id DESC LIMIT 1`)[0].r2_key === `resumes/${g.id}/cron.pdf`, "nightly job moves leftover D1 resumes to R2 automatically");
+ok((await get("/api/admin/resume?lead=999999999")).status === 404, "no resume → 404");
+
 // ---------- 12. Misc ----------
 console.log("Misc");
 ok(loc(await get("/api/pay?l=1&s=" + "0".repeat(32))).includes("status=invalid"), "pay link with a wrong token → invalid");

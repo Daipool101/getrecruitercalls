@@ -25,6 +25,7 @@
  *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
  */
 import { PLAN_PRICES } from "./referral.js";
+import { readResume, migrateResumes } from "./resumes.js";
 
 export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
 const WORK_DONE_KEEP_DAYS = 30; // passwords kept this long after "work complete"
@@ -560,10 +561,13 @@ export function createPayments(deps) {
       await env.DB.prepare("UPDATE naukri_access SET secret_enc = NULL, deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE lead_id = ?1").bind(Number(lead_id)).run();
       return json({ ok: true });
     }
+    if (path === "/move-resumes" && request.method === "POST") {
+      return json({ ok: true, moved: await migrateResumes(env, 200), r2: !!env.RESUMES });
+    }
     if (path === "/resume" && request.method === "GET") {
-      const r = await env.DB.prepare("SELECT filename, mime, data FROM resumes WHERE lead_id = ?1 ORDER BY id DESC LIMIT 1").bind(Number(url.searchParams.get("lead"))).first();
+      const r = await readResume(env, url.searchParams.get("lead"));
       if (!r) return json({ ok: false, error: "No resume." }, 404);
-      return new Response(r.data, { headers: { "Content-Type": r.mime, "Content-Disposition": `attachment; filename="${String(r.filename).replace(/"/g, "")}"`, "Cache-Control": "no-store" } });
+      return new Response(r.body, { headers: { "Content-Type": r.mime, "Content-Disposition": `attachment; filename="${String(r.filename).replace(/"/g, "")}"`, "Cache-Control": "no-store" } });
     }
     return json({ ok: false, error: "Not found" }, 404);
   }
