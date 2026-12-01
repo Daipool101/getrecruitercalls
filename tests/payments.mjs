@@ -176,18 +176,26 @@ const unpaidWelcome = sign(APP_SECRET, `welcome:${unpaid.id}`).slice(0, 40);
 ok((await get(`/api/welcome?l=${unpaid.id}&t=${unpaidWelcome}`)).status === 404, "correct welcome link still refused until the customer has paid");
 ok((await get(`/api/welcome?l=${unpaid.id}&t=${unpaid.pay_url.split("s=")[1]}`)).status === 404, "a pay link token can't open the welcome page");
 const post = (payload, headers = {}) => get("/api/welcome", { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, ...headers }, body: JSON.stringify(payload) });
-ok((await post({ l: L, t: T, login: "not a login", password: "secret123" })).status === 422, "invalid Naukri login rejected");
-ok((await post({ l: L, t: T, login: "happy@example.com", password: "ab" })).status === 422, "too-short password rejected");
-ok((await post({ l: L, t: T, login: "happy@example.com", password: "Sup3r$ecret!" }, { Origin: "https://evil.example" })).status === 403, "cross-site post blocked");
+ok((await post({ l: L, t: T, login: "not a login", password: "secret123", consent: true })).status === 422, "invalid Naukri login rejected");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "ab", consent: true })).status === 422, "too-short password rejected");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "", consent: true })).status === 422, "empty password without 'I don't know' rejected");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "Sup3r$ecret!" })).status === 422, "consent tick is required");
+ok((await post({ l: L, t: T, login: "happy@example.com", password: "Sup3r$ecret!", consent: true }, { Origin: "https://evil.example" })).status === 403, "cross-site post blocked");
 const since = Date.now() - 500;
 const PASSWORD = "Sup3r$ecret-" + Date.now();
-let wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD, cities: "Mumbai, Pune", notice: "30 days", current_ctc: "6 LPA", expected_ctc: "9 LPA", otp_phone: "9876543210", notes: "No startups" });
+let wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD, consent: true });
 ok(wr.status === 200 && (await wr.json()).ok, "valid Naukri details saved");
 const stored = sqlLocal(`SELECT login, secret_enc, details FROM naukri_access WHERE lead_id = ${L}`)[0];
 ok(stored && stored.secret_enc.startsWith("v1.") && !stored.secret_enc.includes(PASSWORD) && !JSON.stringify(stored).includes(PASSWORD), "password stored ENCRYPTED (plaintext not in the database)");
 w = await (await get(`/api/welcome?l=${L}&t=${T}`)).json();
 ok(w.submitted === true && w.login === "happy@example.com", "page knows details were already shared (allows an update)");
-wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD + "-v2" });
+wr = await post({ l: L, t: T, login: "happy@example.com", password: PASSWORD + "-v2", consent: true });
+// "I don't know my password" path (Failure Then Retry customer, already paid)
+const WB = new URL(abs(loc(await get(b.pay_url)))).searchParams;
+wr = await post({ l: WB.get("l"), t: WB.get("t"), login: "9876500000", password: "", no_password: true, consent: true });
+ok(wr.status === 200, "customer who doesn't know the password can submit (login only)");
+const np = sqlLocal(`SELECT secret_enc, details FROM naukri_access WHERE lead_id = ${b.id}`)[0];
+ok(np && np.secret_enc === null && JSON.parse(np.details).no_password === true, "no password stored, flagged 'doesn't know'");
 ok(wr.status === 200, "customer can update their details");
 
 // ---------- 9. Admin ----------
@@ -207,13 +215,21 @@ ok(res.status === 200 && (res.headers.get("content-type") || "").includes("pdf")
 console.log("Emails");
 await new Promise((r) => setTimeout(r, 1500));
 const mails = emailsSince(t0);
-const paidMails = mails.filter((m) => m.subject.includes("PAID") && m.subject.includes("Happy Path Customer"));
-const inboxCount = mails.filter((m) => m.subject.includes("New lead: Happy Path Customer")).length;
-ok(inboxCount >= 1 && paidMails.length === inboxCount, `"PAID" email sent exactly once per inbox (${paidMails.length}), despite replays`);
-ok(paidMails.every((m) => m.subject.startsWith("[TEST]")), "test-mode payments are labelled [TEST] in the subject");
-ok(mails.some((m) => m.subject.includes("Naukri details received")), "owners told when Naukri details arrive");
-ok(!mails.some((m) => m.raw.includes(PASSWORD)), "the password never appears in any email");
-const leadMail = mails.find((m) => m.subject.includes("New lead: Happy Path Customer"));
+const leadMails = mails.filter((m) => /^\[[^\]]+\] New lead: Happy Path Customer/.test(m.subject));
+const inboxCount = leadMails.length;
+const thread = `<lead-${a.id}@getshortlisted.in>`;
+// Note: the local email simulator replaces Message-ID with its own, so the lead's fixed Message-ID is checked in the
+// unit tests (buildMime). Here we check what Gmail threads on: same subject ("Re: …") + In-Reply-To/References.
+ok(inboxCount >= 1, "lead email sent to every inbox");
+const paidMails = mails.filter((m) => m.subject === `Re: ${leadMails[0].subject}` && m.raw.includes("PAID ₹5,999"));
+ok(paidMails.length === inboxCount, `"PAID" email sent exactly once per inbox (${paidMails.length}), despite replays`);
+ok(paidMails.every((m) => m.raw.includes(`In-Reply-To: ${thread}`) && m.raw.includes(`References: ${thread}`)), "PAID email is threaded under the lead email (same conversation)");
+ok(paidMails.every((m) => m.raw.includes("[TEST] 💰 PAID")), "test-mode payments are labelled [TEST]");
+const pwMails = mails.filter((m) => m.raw.includes(PASSWORD + "-v2"));
+ok(pwMails.length >= inboxCount && pwMails.every((m) => m.subject === `Re: ${leadMails[0].subject}` && m.raw.includes(`In-Reply-To: ${thread}`)), "Naukri login + password emailed in the SAME conversation as the lead");
+ok(!mails.some((m) => m.raw.includes(PASSWORD) && m.subject.startsWith("[")), "password is never in the first lead email");
+ok(mails.some((m) => m.raw.includes("doesn't know their password") && m.raw.includes(`lead-${b.id}@getshortlisted.in`)), "'doesn't know password' email tells owners to contact on WhatsApp, in that customer's thread");
+const leadMail = leadMails[0];
 ok(leadMail && /\/api\/pay\?l=\d+&amp;s=|\/api\/pay\?l=\d+&s=/.test(leadMail.raw), "lead email includes the payment link (for follow-ups)");
 
 // ---------- 11. Cleanup ----------

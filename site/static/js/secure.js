@@ -49,6 +49,11 @@
       if (j.submitted) show($("[data-resubmit]"), true);
     }).catch(function () { show(part("loading"), false); show(part("invalid"), true); });
 
+    var noPass = $("[data-no-pass]");
+    if (noPass) noPass.addEventListener("change", function () {
+      show($("[data-pass-field]"), !noPass.checked); show($("[data-no-pass-note]"), noPass.checked);
+      if (noPass.checked) form.elements.password.value = "";
+    });
     var toggle = $("[data-pass-toggle]");
     if (toggle) toggle.addEventListener("click", function () {
       var p = form.elements.password; var hidden = p.type === "password";
@@ -61,20 +66,19 @@
       var err = function (m, f) { status.textContent = m; status.className = "form-status err"; if (f) f.focus(); };
       var login = el.login.value.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login) && !/^(\+?91)?[6-9]\d{9}$/.test(login.replace(/[\s-]/g, ""))) return err("Enter the email or mobile number you use to log in to Naukri.", el.login);
-      if (el.password.value.length < 4) return err("Enter your Naukri password.", el.password);
-      if (!el.consent.checked) return err("Please tick the box to allow us to update your profile.", el.consent);
-      btn.disabled = true; btn.textContent = "Saving…";
+      if (!el.no_password.checked && el.password.value.length < 4) return err("Enter your Naukri password, or tick “I don’t know my password”.", el.password);
+      if (!el.consent.checked) return err("Please tick the box to agree.", el.consent);
+      btn.disabled = true; btn.textContent = "Submitting…";
       getJSON("/api/welcome", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ l: L, t: T, login: login, password: el.password.value, otp_phone: el.otp_phone.value, cities: el.cities.value,
-          notice: el.notice.value, current_ctc: el.current_ctc.value, expected_ctc: el.expected_ctc.value, notes: el.notes.value }),
+        body: JSON.stringify({ l: L, t: T, login: login, password: el.no_password.checked ? "" : el.password.value, no_password: el.no_password.checked, consent: el.consent.checked }),
       }).then(function (j) {
         if (j.ok) {
           el.password.value = "";
           show(part("form"), false); show(part("done"), true);
           part("done").scrollIntoView({ block: "start" });
-        } else { btn.disabled = false; btn.textContent = "Save securely"; err(j.error || "Something went wrong. Please try again."); }
-      }).catch(function () { btn.disabled = false; btn.textContent = "Save securely"; err("Network error. Please try again."); });
+        } else { btn.disabled = false; btn.textContent = "Submit"; err(j.error || "Something went wrong. Please try again."); }
+      }).catch(function () { btn.disabled = false; btn.textContent = "Submit"; err("Network error. Please try again."); });
     });
   }
 
@@ -90,13 +94,12 @@
         list.innerHTML = j.clients.map(function (c) {
           var d = {}; try { d = JSON.parse(c.details || "{}"); } catch (e) {}
           var pw = c.has_password ? '<button class="btn btn-sm btn-dark" data-act="reveal" data-id="' + c.id + '">Show password</button> <span class="pw" data-pw="' + c.id + '"></span>'
-            : (c.deleted_at ? "<i>Deleted " + esc(c.deleted_at.slice(0, 10)) + "</i>" : "<i>Not shared yet</i>");
+            : (c.deleted_at ? "<i>Deleted " + esc(c.deleted_at.slice(0, 10)) + "</i>" : d.no_password ? "<b>Customer doesn’t know it: contact on WhatsApp</b>" : "<i>Not shared yet</i>");
           return '<div class="card admin-card"><h3>' + esc(c.name) + ' <small>#' + c.id + "</small></h3>" +
             "<p><b>" + esc(({ makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" })[c.plan] || c.plan) + "</b> · ₹" + esc(Number(c.paid_amount || 0).toLocaleString("en-IN")) + " · paid " + esc((c.paid_at || "").slice(0, 10)) + " · " + esc(c.payment_id || "") + "</p>" +
             "<p>📞 " + esc(c.phone) + " · ✉️ " + esc(c.email) + "</p>" +
             "<p>Role: " + esc(c.target_role) + " · " + esc(c.experience) + (c.referral_code ? " · Referral " + esc(c.referral_code) + " (₹" + esc(c.commission_inr) + " " + esc(c.commission_status) + ")" : "") + "</p>" +
             "<p>Naukri login: <b>" + esc(c.login || "-") + "</b> · Password: " + pw + "</p>" +
-            (c.login ? "<p class=note-small>Cities: " + esc(d.cities || "-") + " · Notice: " + esc(d.notice || "-") + " · CTC " + esc(d.current_ctc || "-") + " → " + esc(d.expected_ctc || "-") + " · OTP phone: " + esc(d.otp_phone || "-") + (d.notes ? "<br>Notes: " + esc(d.notes) : "") + "</p>" : "") +
             '<p class="admin-actions">' + (c.resume_name ? '<a class="btn btn-sm btn-outline" href="/api/admin/resume?lead=' + c.id + '">Resume</a> ' : "") +
             (c.has_password && !c.work_done_at ? '<button class="btn btn-sm btn-outline" data-act="complete" data-id="' + c.id + '">Work complete (delete password in 30 days)</button> ' : "") +
             (c.work_done_at ? "<span class=note-small>Work complete " + esc(c.work_done_at.slice(0, 10)) + ", password deletes " + esc((c.delete_after || "").slice(0, 10)) + "</span> " : "") +

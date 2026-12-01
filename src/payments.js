@@ -7,7 +7,9 @@
  *   3. GET  /api/pay/return    → customer comes back. We ask Zoho's API for the real status (never trust the URL alone)
  *   4. POST /api/zoho/webhook  → Zoho tells us too (signed). Covers people who close the tab before coming back
  *   5. markPaid()              → idempotent: lead marked paid, referral commission "earned", owners emailed
- *   6. /welcome/?l=&t=         → private page: Naukri login + password (AES-GCM encrypted at rest, never emailed)
+ *   6. /welcome/?l=&t=         → private page: Naukri login + password, or "I don't know my password". Emailed to the
+ *                                owners in the lead's Gmail conversation (owner's choice, 1 Dec 2026); also kept
+ *                                AES-GCM encrypted in D1 for the admin page and auto-deleted
  *   7. /admin/                 → Cloudflare Access protected; lists paid clients, reveals a password on click (logged)
  *   8. Cron (daily)            → wipes stored passwords 30 days after "work complete" (and always after 120 days)
  *
@@ -139,7 +141,9 @@ export async function verifyAccessJwt(token, { aud, issuer, certs, now = Date.no
 /* ------------------------------------------------------------------ */
 
 export function createPayments(deps) {
-  const { json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean } = deps;
+  const { json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean, leadSubject, leadMessageId } = deps;
+  // Follow-up emails join the lead email's Gmail conversation ("Re: <lead subject>" + In-Reply-To).
+  const threadOf = (lead) => ({ subject: `Re: ${leadSubject(lead)}`, inReplyTo: leadMessageId(lead.id) || undefined });
   let tokenCache = null; // { mode, token, exp }
   let paySchemaReady = false;
 
@@ -380,17 +384,19 @@ export function createPayments(deps) {
       const ref = lead.referral_code ? `${lead.referral_code} (commission ₹${Number(lead.commission_inr || 0).toLocaleString("en-IN")} now payable)` : "None";
       const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Email", lead.email], ["Plan", PLAN_NAMES[row.plan]], ["Amount", amount],
         ["Zoho payment ID", paymentId || "-"], ["Referral", ref], ["Lead ID", String(lead.id)], ["Mode", row.mode]];
-      const text = `PAID ${amount}: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThe customer is now asked to share their Naukri login on the secure page. You'll get another email when they do. Passwords are never emailed: open ${siteUrl(env, url)}/admin/ to view them.\n`;
+      const label = `${row.mode === "live" ? "" : "[TEST] "}💰 PAID ${amount}`;
+      const text = `${label}: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThe customer is now asked for their Naukri login. You'll get it in this same conversation.\n`;
       const html = cardHtml({
-        kicker: row.mode === "live" ? "Payment received" : `TEST payment (${row.mode})`,
+        kicker: label,
         title: `${amount} paid by ${lead.name}`,
         rows,
-        buttons: [[`${siteUrl(env, url)}/admin/`, "#1F48D1", "Open admin"], [`https://wa.me/91${String(lead.phone).replace(/\D/g, "").slice(-10)}`, "#1DA851", "WhatsApp customer"]],
-        footer: "The customer is now asked to share their Naukri login on the secure page. You'll get another email when they do. Passwords are never emailed.",
+        buttons: [[`https://wa.me/91${String(lead.phone).replace(/\D/g, "").slice(-10)}`, "#1DA851", "WhatsApp customer"]],
+        footer: "The customer is now asked for their Naukri login. You'll get it in this same conversation.",
       });
+      const th = threadOf(lead); // same Gmail conversation as the lead email
       await sendToInboxes(env, (to) => buildMime({
         from: `GetShortlisted Payments <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: lead.email,
-        subject: `${row.mode === "live" ? "" : "[TEST] "}💰 PAID ${amount} | ${lead.name} | ${PLAN_NAMES[row.plan]}`, text, html,
+        subject: th.subject, inReplyTo: th.inReplyTo, text, html,
       }));
     } catch (err) {
       console.error("paid email failed", err && err.message);
@@ -469,29 +475,37 @@ export function createPayments(deps) {
     const lead = await leadWithToken(env, d.l, d.t, "welcome");
     if (!lead || !lead.paid_at) return json({ ok: false, error: "This link is not valid. Please message us on WhatsApp." }, 404);
     const login = clean(d.login, 120);
-    const password = String(d.password || "").slice(0, 200);
+    const yes = (v) => v === true || v === "on" || v === "true";
+    const noPassword = yes(d.no_password);
+    const password = noPassword ? "" : String(d.password || "").slice(0, 200);
     const okLogin = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login) || /^(\+?91)?[6-9]\d{9}$/.test(login.replace(/[\s-]/g, ""));
     if (!okLogin) return json({ ok: false, error: "Enter the email or mobile number you use to log in to Naukri." }, 422);
-    if (password.length < 4) return json({ ok: false, error: "Enter your Naukri password." }, 422);
-    const details = {
-      cities: clean(d.cities, 200), notice: clean(d.notice, 60), current_ctc: clean(d.current_ctc, 40), expected_ctc: clean(d.expected_ctc, 40),
-      otp_phone: clean(d.otp_phone, 20), notes: clean(d.notes, 1000, true),
-    };
-    const enc = await encryptText(env.APP_SECRET, password);
+    if (!noPassword && password.length < 4) return json({ ok: false, error: "Enter your Naukri password, or tick “I don’t know my password”." }, 422);
+    if (!yes(d.consent)) return json({ ok: false, error: "Please tick the box to agree." }, 422);
+    const enc = noPassword ? null : await encryptText(env.APP_SECRET, password);
     await env.DB.prepare(`INSERT INTO naukri_access (lead_id, login, secret_enc, details, updated_at)
                           VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
                           ON CONFLICT(lead_id) DO UPDATE SET login = excluded.login, secret_enc = excluded.secret_enc, details = excluded.details,
-                            updated_at = excluded.updated_at, deleted_at = NULL`).bind(lead.id, login, enc, JSON.stringify(details)).run();
+                            updated_at = excluded.updated_at, deleted_at = NULL`).bind(lead.id, login, enc, JSON.stringify({ no_password: noPassword })).run();
     await env.DB.prepare("UPDATE leads SET welcome_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1").bind(lead.id).run();
+    // Owner's choice (1 Dec 2026): the login AND password are emailed to the owners, in the lead's Gmail conversation.
     ctx.waitUntil((async () => {
       try {
         if (!(env.SEND_EMAIL && env.NOTIFY_FROM)) return;
-        const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Plan", PLAN_NAMES[lead.plan] || lead.plan], ["Naukri login", login], ["Password", "Saved encrypted. View it on the admin page."],
-          ["Preferred cities", details.cities || "-"], ["Notice period", details.notice || "-"], ["Current CTC", details.current_ctc || "-"], ["Expected CTC", details.expected_ctc || "-"],
-          ["OTP phone", details.otp_phone || "-"], ["Notes", details.notes || "-"], ["Lead ID", String(lead.id)]];
-        const text = `Naukri details received: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n`;
-        const html = cardHtml({ kicker: "Naukri details received", title: `${lead.name} shared their Naukri login`, rows, buttons: [[`${siteUrl(env, url)}/admin/`, "#1F48D1", "Open admin"]], footer: "The password is never sent by email. Open the admin page to view it." });
-        await sendToInboxes(env, (to) => buildMime({ from: `GetShortlisted Clients <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: lead.email, subject: `🔐 Naukri details received | ${lead.name}`, text, html }));
+        const wa = `https://wa.me/91${String(lead.phone).replace(/\D/g, "").slice(-10)}`;
+        const pw = noPassword ? "Customer doesn't know their password. Contact them on WhatsApp." : password;
+        const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Naukri login", login], ["Naukri password", pw]];
+        const label = noPassword ? "🔐 Naukri login (password needed)" : "🔐 Naukri login received";
+        const text = `${label}: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nKeep this private. Delete or archive this email once the customer's work is finished.\n`;
+        const html = cardHtml({
+          kicker: label,
+          title: noPassword ? `${lead.name} doesn't know their password` : `${lead.name}'s Naukri login`,
+          rows,
+          buttons: [[wa, "#1DA851", `WhatsApp ${String(lead.name).split(" ")[0]}`]],
+          footer: "Keep this private. Delete or archive this email once the customer's work is finished.",
+        });
+        const th = threadOf(lead);
+        await sendToInboxes(env, (to) => buildMime({ from: `GetShortlisted Clients <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: lead.email, subject: th.subject, inReplyTo: th.inReplyTo, text, html }));
       } catch (err) { console.error("welcome email failed", err && err.message); }
     })());
     return json({ ok: true });

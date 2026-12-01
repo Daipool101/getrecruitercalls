@@ -204,3 +204,4 @@ test("Cloudflare Access JWT: valid accepted; wrong audience, issuer, expiry, key
   assert.equal(await verifyAccessJwt(make({ aud: [aud], iss, exp, email: "a@b.c" }, "k1", other), { aud, issuer: iss, certs }), "");
   assert.equal(await verifyAccessJwt("not.a.jwt", { aud, issuer: iss, certs }), "");
 });
+

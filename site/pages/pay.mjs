@@ -73,57 +73,22 @@ const welcome = {
       <h2 class="form-title">Your Naukri login</h2>
       <p class="form-sub" data-resubmit hidden>We already have your details. Change anything below and save again.</p>
     </div>
-    <div class="secure-note">
-      <b>How we protect it</b>
-      <ul>
-        <li>Encrypted the moment you save it. Never sent by email.</li>
-        <li>Only our two-person team can open it, and every view is logged.</li>
-        <li>Deleted 30 days after we finish your work. Change your password then.</li>
-      </ul>
-    </div>
     <div class="field">
       <label for="w-login">Naukri login email or mobile</label>
       <input id="w-login" name="login" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" required placeholder="The email / mobile you use on Naukri">
     </div>
-    <div class="field">
+    <div class="field" data-pass-field>
       <label for="w-pass">Naukri password</label>
       <div class="pass-wrap">
-        <input id="w-pass" name="password" type="password" autocomplete="new-password" maxlength="200" required>
+        <input id="w-pass" name="password" type="password" autocomplete="new-password" maxlength="200">
         <button type="button" class="pass-toggle" data-pass-toggle aria-controls="w-pass">Show</button>
       </div>
     </div>
-    <div class="field">
-      <label for="w-otp">Mobile that gets Naukri OTPs</label>
-      <input id="w-otp" name="otp_phone" type="tel" inputmode="tel" maxlength="20" placeholder="We may need an OTP once when we log in">
-    </div>
-    <div class="field-row">
-      <div class="field">
-        <label for="w-cities">Preferred job cities</label>
-        <input id="w-cities" name="cities" type="text" maxlength="200" placeholder="e.g. Mumbai, Pune, Remote">
-      </div>
-      <div class="field">
-        <label for="w-notice">Notice period</label>
-        <select id="w-notice" name="notice">
-          <option value="">Select</option><option>Immediate joiner</option><option>Serving notice</option><option>15 days</option><option>30 days</option><option>60 days</option><option>90 days</option>
-        </select>
-      </div>
-    </div>
-    <div class="field-row">
-      <div class="field">
-        <label for="w-cctc">Current CTC <span class="opt">(optional)</span></label>
-        <input id="w-cctc" name="current_ctc" type="text" maxlength="40" placeholder="e.g. 6.5 LPA">
-      </div>
-      <div class="field">
-        <label for="w-ectc">Expected CTC <span class="opt">(optional)</span></label>
-        <input id="w-ectc" name="expected_ctc" type="text" maxlength="40" placeholder="e.g. 9 LPA">
-      </div>
-    </div>
-    <div class="field">
-      <label for="w-notes">Anything we should know? <span class="opt">(optional)</span></label>
-      <textarea id="w-notes" name="notes" rows="3" maxlength="1000" placeholder="Companies to avoid, roles you don’t want, best time to call…"></textarea>
-    </div>
-    <label class="consent"><input type="checkbox" name="consent" required> I allow ${SITE.name} to log in to my Naukri account only to update my profile and, on the Done-For-You plan, apply to jobs we agree on. I can change my password anytime to stop access.</label>
-    <button class="btn btn-gold btn-block" type="submit">Save securely</button>
+    <label class="consent"><input type="checkbox" name="no_password" data-no-pass><span>I don’t know / don’t remember my password</span></label>
+    <p class="hint" data-no-pass-note hidden>No problem. We’ll contact you on WhatsApp to set it up together.</p>
+    <p class="hint lock">Shared only with our two-person team. Please change your password once we finish your work.</p>
+    <label class="consent"><input type="checkbox" name="consent" required><span>I agree to the <a href="/terms/" target="_blank" rel="noopener">Terms</a> and allow ${SITE.name} to log in to my Naukri account to work on my profile.</span></label>
+    <button class="btn btn-gold btn-block" type="submit">Submit</button>
     <p class="form-status" role="status" aria-live="polite"></p>
   </form>
 </div></section>
@@ -131,10 +96,10 @@ const welcome = {
 <section class="section" data-w="done" hidden><div class="wrap narrow">
   <div class="card done-card">
     <h2>All set. We’re on it! ✅</h2>
-    <p>We’ve received your Naukri details. We’ll message you on WhatsApp within 24 hours with your timeline.</p>
+    <p>We’ve received your details. We’ll message you on WhatsApp within 24 hours with your timeline.</p>
     <h3>What to do while we work</h3>
     <ol>
-      <li>Keep your phone handy: Naukri may send an OTP when we first log in.</li>
+      <li>Keep your phone handy: Naukri may send you an OTP when we first log in.</li>
       <li>Don’t change your Naukri password until we tell you we’re done.</li>
       <li>Answer recruiter calls and reply to messages within a few hours.</li>
       <li>Tell us on WhatsApp about every interview. We’ll help you prepare.</li>

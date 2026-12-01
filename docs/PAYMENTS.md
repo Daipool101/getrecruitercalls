@@ -8,8 +8,10 @@ Status: **built and tested, switched OFF** on the live site (`PAYMENTS_ENABLED: 
 2. Goes straight to **Zoho's secure checkout** (UPI / GPay / PhonePe / card / net banking). Zoho emails the receipt.
 3. Comes back → our server asks Zoho's API whether the payment really succeeded (a URL alone is never trusted).
    Zoho's signed **webhook** confirms it too, so closing the tab early is fine.
-4. Lands on **/welcome/** (private link): Naukri login + password, OTP phone, cities, notice period, CTC, consent tick.
-5. Owners get "💰 PAID" and "🔐 Naukri details received" emails. **The password is never emailed.**
+4. Lands on **/welcome/** (private link): Naukri login email/mobile + password, or ticks "I don't know my password"
+   (we then contact them on WhatsApp), plus one consent tick (Terms + permission to log in). Nothing else is asked.
+5. Owners get "💰 PAID" and then "🔐 Naukri login" (with the password, owner's choice 1 Dec 2026) **in the same Gmail
+   conversation as the original lead email** (fixed Message-ID + In-Reply-To). Delete/archive these after the work is done.
 6. Owners open **/admin/** (Cloudflare Access login) → paid clients, resume download, "Show password" (every view logged),
    "Work complete" (password auto-deletes 30 days later), "Delete password now". Passwords are also wiped 120 days after sharing.
 
@@ -19,7 +21,8 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Pay / welcome links are HMAC-signed with `APP_SECRET` (can't be guessed or swapped between leads).
 - Payment confirmed only by the Zoho API (amount checked against the plan price; mismatch is flagged, never accepted).
 - Webhooks rejected unless the `X-Zoho-Webhook-Signature` HMAC matches. Everything is idempotent (paid once, emailed once).
-- Naukri password: AES-GCM encrypted (key derived from `APP_SECRET`), never in email or logs, auto-deleted.
+- Naukri password: emailed to the owners only (owner's decision), never in logs; the database copy is AES-GCM encrypted
+  (key derived from `APP_SECRET`) and auto-deleted. Customer wording is honest: "shared only with our two-person team".
 - Private pages: noindex, blocked in robots.txt, no Google Analytics, no referrer, secure code removed from the address bar.
 - Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.

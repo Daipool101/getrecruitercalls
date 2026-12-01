@@ -633,14 +633,14 @@ async function notifyOwner(env, lead, leadId, resume) {
   let status = "skipped";
   try {
     if (env.SEND_EMAIL && env.NOTIFY_FROM && notifyInboxes(env).length) {
-      const planLabel = PLANS[lead.plan] || "Plan not chosen";
       const text = leadText(lead, leadId), html = leadHtml(lead, leadId);
       const sent = await sendToInboxes(env, (to) => buildMime({
         from: `GetShortlisted Leads <${env.NOTIFY_FROM}>`,
         fromAddr: env.NOTIFY_FROM,
         to,
         replyTo: lead.email,
-        subject: `[${lead.lead_source === SOURCE.REFERRAL ? `Referral: ${lead.referral_code}` : SOURCE_LABEL[lead.lead_source] || "Organic"}] New lead: ${lead.name} | ${planLabel}`,
+        subject: leadSubject(lead),
+        messageId: leadMessageId(leadId) || undefined,
         text,
         html,
         attachment: resume,
@@ -777,7 +777,8 @@ function encodeHeader(str) {
   return /^[\x20-\x7E]*$/.test(str) ? str : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(str)))}?=`;
 }
 
-function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachment }) {
+// messageId / inReplyTo let follow-up emails (PAID, Naukri details) join the lead email's Gmail conversation.
+function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachment, messageId, inReplyTo }) {
   const alt = `alt_${crypto.randomUUID()}`;
   const mixed = `mix_${crypto.randomUUID()}`;
   const domain = fromAddr.split("@")[1] || "getshortlisted.in";
@@ -787,7 +788,9 @@ function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachmen
     replyTo ? `Reply-To: ${replyTo}` : null,
     `Subject: ${encodeHeader(subject)}`,
     `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+    `Message-ID: <${messageId || `${crypto.randomUUID()}@${domain}`}>`,
+    inReplyTo ? `In-Reply-To: <${inReplyTo}>` : null,
+    inReplyTo ? `References: <${inReplyTo}>` : null,
     "MIME-Version: 1.0",
     attachment ? `Content-Type: multipart/mixed; boundary="${mixed}"` : `Content-Type: multipart/alternative; boundary="${alt}"`,
   ].filter(Boolean);
@@ -824,7 +827,14 @@ function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachmen
   ].join("\r\n");
 }
 
+// Lead email subject + a fixed Message-ID per lead, so later emails about the same customer thread under it in Gmail.
+function leadSubject(lead) {
+  const tag = lead.lead_source === SOURCE.REFERRAL ? `Referral: ${lead.referral_code}` : SOURCE_LABEL[lead.lead_source] || "Organic";
+  return `[${tag}] New lead: ${lead.name} | ${PLANS[lead.plan] || "Plan not chosen"}`;
+}
+const leadMessageId = (id) => (id ? `lead-${id}@getshortlisted.in` : null);
+
 // Exported for tests.
-const payments = createPayments({ json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean });
+const payments = createPayments({ json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean, leadSubject, leadMessageId });
 
 export const _internal = { validate, clean, buildMime, checkFile, EXPERIENCE_OPTIONS, resolveReferral };
