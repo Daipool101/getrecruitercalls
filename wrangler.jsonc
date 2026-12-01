@@ -43,11 +43,12 @@
     }
   ],
 
-  // Resume files (PDF/Word) live in R2 object storage; D1 keeps only a pointer (src/resumes.js).
-  // The bucket must exist first (Cloudflare → R2 → Create bucket "getshortlisted-resumes", private).
-  "r2_buckets": [
-    { "binding": "RESUMES", "bucket_name": "getshortlisted-resumes" }
-  ],
+  // Resume files: R2 support is built (src/resumes.js) but OFF until R2 is enabled on the Cloudflare account
+  // (needs a card with international payments). Until then resumes stay in D1 exactly as before.
+  // To switch on: create the private bucket "getshortlisted-resumes", then uncomment the block below and deploy.
+  // "r2_buckets": [
+  //   { "binding": "RESUMES", "bucket_name": "getshortlisted-resumes" }
+  // ],
 
   // Lead notification emails via Cloudflare Email Routing. No destination is written here on purpose:
   // the inbox is the NOTIFY_TO secret (set in the dashboard), so no personal email sits in this public repo.
