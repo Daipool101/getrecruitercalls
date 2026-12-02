@@ -2,7 +2,8 @@
  * Referral programme - pure helpers (no Cloudflare imports, so they are unit-testable with plain Node).
  *
  * Rules
- *  - A partner's referral code is their first name in capitals (AKASH). If taken: AKASH2, AKASH3, …
+ *  - New partners (since 2 Dec 2026) get a random 5-character code like K7M2Q (randomCode). No 0/O, 1/I/L and no
+ *    vowels, so codes are easy to read and can never spell a word. Older name codes (AKASH, AKASH2) keep working.
  *  - A lead can type a code OR the partner's full name. We match code first, then exact full name.
  *  - Commission = 20% of the plan price, payable only after the referred client pays.
  *  - A partner cannot earn on their own lead (same mobile number) → "self-referral".
@@ -46,10 +47,33 @@ export function codeCandidates(name, count = 60) {
   return [base, ...Array.from({ length: count - 1 }, (_, i) => `${base}${i + 2}`)];
 }
 
-/** What a visitor typed, if it looks like a referral code ("akash", " Akash2 ") → "AKASH2"; otherwise "". */
+/** Characters used in new codes: digits 2-9 and consonants without L (no 0/O, 1/I/L confusion, no vowels = no words). */
+export const CODE_ALPHABET = "23456789BCDFGHJKMNPQRSTVWXYZ";
+export const NEW_CODE_LENGTH = 5;
+
+/** Random 5-character code, e.g. "K7M2Q". Unbiased (rejection sampling) and from a secure random source. */
+export function randomCode(length = NEW_CODE_LENGTH, getRandomValues = (a) => crypto.getRandomValues(a)) {
+  const n = CODE_ALPHABET.length, limit = 256 - (256 % n);
+  let out = "";
+  while (out.length < length) {
+    for (const b of getRandomValues(new Uint8Array(16))) {
+      if (b < limit) out += CODE_ALPHABET[b % n];
+      if (out.length === length) break;
+    }
+  }
+  return out;
+}
+
+/** True for the new-style random codes. */
+export const isRandomCode = (s) => new RegExp(`^[${CODE_ALPHABET}]{${NEW_CODE_LENGTH}}$`).test(String(s || ""));
+
+/**
+ * What a visitor typed, if it looks like a referral code → normalised (capitals, no spaces); otherwise "".
+ * Accepts new codes ("k7m2q" → "K7M2Q") and old name codes ("akash", " Akash2 " → "AKASH2").
+ */
 export function normalizeCode(s) {
   const t = String(s || "").trim().toUpperCase().replace(/\s+/g, "");
-  return /^[A-Z]{2,12}\d{0,3}$/.test(t) ? t : "";
+  return isRandomCode(t) || /^[A-Z]{2,12}\d{0,3}$/.test(t) ? t : "";
 }
 
 /** Collapse whitespace, strip control characters, cap length. */

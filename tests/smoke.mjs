@@ -139,7 +139,8 @@ if (!READONLY) {
   console.log("\nReferrals:");
   const rnd = () => Array.from({ length: 6 }, () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)]).join("");
   const first = "Zz" + rnd();
-  const CODE = first.toUpperCase();
+  const NEW_CODE = /^[23456789BCDFGHJKMNPQRSTVWXYZ]{5}$/; // random 5-char codes (no 0/O, 1/I/L, no vowels)
+  let CODE = "";
   const phoneA = "9" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0");
   const phoneB = "8" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0");
   const partner = (fields) => {
@@ -150,7 +151,9 @@ if (!READONLY) {
 
   r = await partner({ name: `${first} Tester`, phone: phoneA, upi_same: "1", email: "partner.a@example.com" });
   j = await r.json();
-  ok(r.status === 200 && j.ok && j.code === CODE && !j.existing && j.link.endsWith(`/?ref=${CODE}`), `partner sign-up returns code ${j.code}`);
+  CODE = j.code || "";
+  ok(r.status === 200 && j.ok && NEW_CODE.test(CODE) && !j.existing && j.link.endsWith(`/?ref=${CODE}`), `partner sign-up returns a random 5-character code (${j.code}) + share link`);
+  ok(!CODE.includes(first.toUpperCase().slice(0, 3)), "the code does not contain the partner's name");
 
   r = await partner({ name: `${first} Again`, phone: `+91 ${phoneA}`, upi_same: "1", email: "partner.a2@example.com" });
   j = await r.json();
@@ -158,7 +161,11 @@ if (!READONLY) {
 
   r = await partner({ name: `${first} Second`, phone: phoneB, upi_phone: "9123456780", email: "partner.b@example.com" });
   j = await r.json();
-  ok(r.status === 200 && j.ok && j.code === `${CODE}2`, `same first name gets ${CODE}2`);
+  ok(r.status === 200 && j.ok && NEW_CODE.test(j.code) && j.code !== CODE, `same first name gets a different code (${j.code})`);
+  // 30 people signing up at the same moment → 30 different codes.
+  const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => partner({ name: `Burst ${rnd()}`, phone: "7" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0"), upi_same: "1", email: `burst${i}@example.com` }).then((x) => x.json())));
+  const codes = burst.map((x) => x.code);
+  ok(burst.every((x) => x.ok && NEW_CODE.test(x.code)) && new Set(codes).size === codes.length, "30 simultaneous sign-ups → 30 unique codes");
 
   r = await partner({ name: "X", phone: phoneB, upi_same: "1", email: "a@b.co" });
   ok(r.status === 422, "partner: short name rejected");
@@ -177,6 +184,11 @@ if (!READONLY) {
   ok(r.status === 200 && j.ok && j.code === CODE && j.first_name === first, "code lookup returns first name only");
   r = await fetch(`${BASE}/api/ref?code=NOSUCHCODE999`);
   ok(r.status === 404, "unknown code lookup -> 404");
+  r = await fetch(`${BASE}/api/ref?code=${encodeURIComponent(" " + CODE.slice(0, 2).toLowerCase() + " " + CODE.slice(2).toLowerCase())}`);
+  j = await r.json();
+  ok(r.status === 200 && j.code === CODE, "code typed in small letters with a space still matches");
+  r = await fetch(`${BASE}/api/ref?code=${CODE.slice(0, 4)}O`);
+  ok(r.status === 404, "a mistyped code (letter O) is not matched to anyone");
 
   const lead = (extra) => post({ ...valid, name: `Ref ${rnd()}`, ...extra });
   r = await lead({ referral: "" }); j = await r.json();

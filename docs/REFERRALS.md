@@ -5,10 +5,10 @@
 ## The flow
 
 1. **Partner signs up** at <https://getshortlisted.in/refer/> — name, WhatsApp number, Google Pay / UPI number, email.
-   - Their **code = first name in capitals** (AKASH). If taken → AKASH2, AKASH3 …
+   - Their **code is a random 5-character code** like **K7M2Q** (since 2 Dec 2026; no 0/O, 1/I/L, no vowels). Older partners keep their name codes (AKASH, AKASH2), which still work everywhere. One code per mobile number.
    - Same mobile number again → they get their **existing code** back (this is also "forgot my code").
-   - Nishit gets an email: **"New referral partner: Akash Sharma (AKASH)"** with their GPay number.
-2. **Partner shares** their link `https://getshortlisted.in/?ref=AKASH` (WhatsApp share button on the page).
+   - Nishit gets an email: **"New referral partner: Akash Sharma (K7M2Q)"** with their GPay number.
+2. **Partner shares** their link `https://getshortlisted.in/?ref=K7M2Q` (WhatsApp share button on the page).
    - Anyone who opens the link has the code **remembered for 30 days** and pre-filled in every form ("✓ Referred by Akash").
 3. **Client fills any form** — the "Referred by someone?" box takes a **code or the partner's full name**.
 4. **Lead email** to Nishit shows the source in the subject and at the top:
@@ -20,7 +20,7 @@
 | `[Referral — not verified]` | Typed a name/code we couldn't match (or 2 partners have that exact name) | None yet — ask the client who referred them, then fix it (query below) |
 | `[Self-referral (no commission)]` | Partner used their own code (same mobile) | None |
 
-If a client types just "Akash" and there are both AKASH and AKASH2, it's credited to AKASH and the email says *"2 partners share this first name — confirm with the client."*
+(Old name codes only) If a client types just "Akash" and there are both AKASH and AKASH2, it's credited to AKASH and the email says *"2 partners share this first name — confirm with the client."*
 
 ## Track and pay commissions (Cloudflare → D1 → getrecruitercalls-db → Console)
 

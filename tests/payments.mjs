@@ -162,6 +162,21 @@ await payThrough(g.pay_url, "success");
 row = sqlLocal(`SELECT commission_status, commission_inr FROM leads WHERE id = ${g.id}`)[0];
 ok(row.commission_status === "earned" && row.commission_inr === 1800, "after payment commission is earned: ₹1,800 (20% of ₹8,999)");
 
+// ---------- 7b. Old name codes keep working (option A) ----------
+console.log("Old name codes");
+ok(/^[23456789BCDFGHJKMNPQRSTVWXYZ]{5}$/.test(pr.code), `new partner got a random code (${pr.code})`);
+const legacyPhone = phone();
+const LEG = "OLDNAME" + String.fromCharCode(65 + (Date.now() % 26));
+sqlLocal(`INSERT INTO referrers (code, code_base, name, phone, upi_phone, email) VALUES ('${LEG}', '${LEG}', 'Oldname Partner', '${legacyPhone}', '${legacyPhone}', 'old@example.com')`);
+sqlLocal(`INSERT INTO referrers (code, code_base, name, phone, upi_phone, email) VALUES ('${LEG}2', '${LEG}', 'Oldname Second', '9${legacyPhone.slice(1, 9)}77', '9${legacyPhone.slice(1, 9)}77', 'old2@example.com')`);
+let lk = await (await get(`/api/ref?code=${LEG.toLowerCase()}`)).json();
+ok(lk.ok && lk.code === LEG, `old code ${LEG} still found (typed in small letters)`);
+const oldLead = await newLead({ name: "Old Code Buyer", referral: `${LEG}2` });
+ok(oldLead.source === "referral", `lead with old code ${LEG}2 counts as a referral`);
+const oldPartnerAgain = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN },
+  body: JSON.stringify({ name: "Oldname Partner", phone: legacyPhone, upi_phone: legacyPhone, email: "old@example.com", upi_same: "on" }) })).json();
+ok(oldPartnerAgain.ok && oldPartnerAgain.existing && oldPartnerAgain.code === LEG, "an existing partner signing up again keeps their old code (not replaced)");
+
 // ---------- 8. Welcome page ----------
 console.log("Secure welcome page");
 const W = loc(await get(a.pay_url)); // a paid lead's pay link opens its welcome page

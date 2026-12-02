@@ -205,3 +205,41 @@ test("Cloudflare Access JWT: valid accepted; wrong audience, issuer, expiry, key
   assert.equal(await verifyAccessJwt("not.a.jwt", { aud, issuer: iss, certs }), "");
 });
 
+
+
+/* ---------------- Random referral codes (since 2 Dec 2026) ---------------- */
+import { randomCode, isRandomCode, CODE_ALPHABET } from "../src/referral.js";
+
+test("random codes: 5 characters from the safe alphabet (no 0/O, 1/I/L, no vowels)", () => {
+  assert.equal(CODE_ALPHABET.length, 28);
+  for (const bad of "01OILAEU") assert.ok(!CODE_ALPHABET.includes(bad), `alphabet must not contain ${bad}`);
+  for (let i = 0; i < 2000; i++) { const c = randomCode(); assert.equal(c.length, 5); assert.ok(isRandomCode(c), c); }
+});
+
+test("random codes are spread evenly and rarely repeat", () => {
+  const counts = Object.fromEntries([...CODE_ALPHABET].map((ch) => [ch, 0]));
+  const seen = new Set(); let dup = 0;
+  for (let i = 0; i < 20000; i++) { const c = randomCode(); if (seen.has(c)) dup++; seen.add(c); for (const ch of c) counts[ch]++; }
+  const expected = (20000 * 5) / 28;
+  for (const [ch, n] of Object.entries(counts)) assert.ok(Math.abs(n - expected) < expected * 0.08, `${ch}: ${n} vs ~${Math.round(expected)}`);
+  assert.ok(dup < 30, `${dup} repeats in 20,000 (17 million possible codes)`);
+});
+
+test("random codes: bytes that would bias the result are skipped", () => {
+  // 252 = largest multiple of 28 below 256: bytes 252-255 must be thrown away, never mapped.
+  const seq = [255, 254, 253, 252, 0, 27, 28, 251, 56];
+  let k = 0;
+  const fake = (a) => { for (let i = 0; i < a.length; i++) a[i] = seq[k++ % seq.length]; return a; };
+  assert.equal(randomCode(5, fake), CODE_ALPHABET[0] + CODE_ALPHABET[27] + CODE_ALPHABET[0] + CODE_ALPHABET[251 % 28] + CODE_ALPHABET[0]);
+});
+
+test("normalizeCode accepts new codes (any case, spaces) and old name codes", () => {
+  assert.equal(normalizeCode("k7m2q"), "K7M2Q");
+  assert.equal(normalizeCode(" K7M 2Q "), "K7M2Q");
+  assert.equal(normalizeCode("7KM2Q"), "7KM2Q"); // may start with a digit
+  assert.equal(normalizeCode("JOHN2"), "JOHN2"); // old codes keep working
+  assert.equal(normalizeCode("K7M2"), ""); // too short and not an old-style code
+  assert.equal(normalizeCode("K7M2Q9"), "");
+  assert.equal(normalizeCode("K7M-2Q"), "");
+  assert.equal(isRandomCode("K7M2O"), false); // O is not in the alphabet
+});
