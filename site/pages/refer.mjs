@@ -58,7 +58,7 @@ export default {
           <p class="form-sub">Use the mobile number and email you joined with.</p>
         </div>
         <div class="field-row">
-          <div class="field"><label for="rc-phone">Mobile</label><input id="rc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="98XXXXXXXX"></div>
+          <div class="field"><label for="rc-phone">Mobile</label><input id="rc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="98XXXXXXXX"></div>
           <div class="field"><label for="rc-email">Email</label><input id="rc-email" name="email" type="email" autocomplete="email" maxlength="120" placeholder="you@email.com"></div>
         </div>
         <button class="btn btn-dark btn-block" type="submit">Show my dashboard</button>
@@ -76,12 +76,12 @@ export default {
         </div>
         <div class="field">
           <label for="rf-phone">Mobile (WhatsApp)</label>
-          <input id="rf-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="98XXXXXXXX">
+          <input id="rf-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="15" placeholder="98XXXXXXXX">
         </div>
         <label class="check"><input type="checkbox" name="upi_same" value="1" checked data-upi-same> My Google Pay number is the same as my mobile</label>
         <div class="field" data-upi-field hidden>
           <label for="rf-upi">Google Pay / UPI mobile number</label>
-          <input id="rf-upi" name="upi_phone" type="tel" inputmode="tel" maxlength="20" placeholder="Number linked to Google Pay">
+          <input id="rf-upi" name="upi_phone" type="tel" inputmode="tel" maxlength="15" placeholder="Number linked to Google Pay">
         </div>
         <div class="field">
           <label for="rf-email">Email</label>

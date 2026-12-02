@@ -160,7 +160,7 @@ export function leadForm({ heading = "Get shortlisted on Naukri", sub = "Takes 6
   <div class="field-row">
     <div class="field">
       <label for="${id("phone")}">Mobile (WhatsApp)</label>
-      <input id="${id("phone")}" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="98XXXXXXXX">
+      <input id="${id("phone")}" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="15" placeholder="98XXXXXXXX">
     </div>
     <div class="field">
       <label for="${id("email")}">Email</label>
