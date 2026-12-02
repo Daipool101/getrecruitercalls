@@ -21,7 +21,7 @@
  */
 import { EmailMessage } from "cloudflare:email";
 import {
-  SOURCE, SOURCE_LABEL, REFERRAL_RATE, normalizeCode, randomCode, cleanReferralInput, localMobile, classifyReferral, inr,
+  SOURCE, SOURCE_LABEL, REFERRAL_RATE, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
 import { storeResume, migrateResumes } from "./resumes.js";
@@ -346,11 +346,11 @@ async function handleReferrer(request, env, ctx) {
     console.error("partner rate-limit check failed", err);
   }
 
-  // New partners get a random 5-character code (K7M2Q). The database's UNIQUE(code) guarantees no duplicates;
-  // a clash (1 in millions) simply tries another code.
+  // New partners get "first 3 letters of the name + digits" (AKA736). UNIQUE(code) in the database guarantees no
+  // duplicates; a clash tries other digits, then 4 digits (AKA7362), then 5.
   let code = "";
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate = randomCode();
+  for (let attempt = 0; attempt < 18; attempt++) {
+    const candidate = referralCode(p.name, attempt < 6 ? 3 : attempt < 12 ? 4 : 5);
     try {
       await env.DB.prepare(
         "INSERT INTO referrers (code, code_base, name, phone, upi_phone, email, ip_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"

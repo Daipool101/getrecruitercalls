@@ -204,7 +204,7 @@ export function leadForm({ heading = "Get shortlisted on Naukri", sub = "Takes 6
   </fieldset>
   <div class="field ref-field">
     <label for="${id("ref")}">Referred by someone? <span class="opt">(optional)</span></label>
-    <input id="${id("ref")}" name="referral" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Referral code, e.g. K7M2Q" data-ref-input>
+    <input id="${id("ref")}" name="referral" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Referral code, e.g. AKA736" data-ref-input>
     <p class="hint" data-ref-status>Leave empty if no one referred you.</p>
   </div>
   ${compact ? "" : `<div class="field">

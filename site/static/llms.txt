@@ -19,7 +19,7 @@ Key facts:
 - [ATS-Friendly Resume Writing](https://getshortlisted.in/resume-optimization/): Keyword-optimized resume writing for Indian job seekers.
 
 ## Refer & Earn
-- [Refer & Earn 20%](https://getshortlisted.in/refer/): referral programme. Each partner gets a unique 5-character code (e.g. K7M2Q) and a share link.
+- [Refer & Earn 20%](https://getshortlisted.in/refer/): referral programme. Each partner gets a unique code (first 3 letters of their name + numbers, e.g. AKA736) and a share link.
 
 ## Guides
 - [Naukri profile summary examples (freshers & experienced)](https://getshortlisted.in/blog/naukri-profile-summary-examples/)

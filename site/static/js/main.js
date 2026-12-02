@@ -197,7 +197,7 @@
               if (window.gtag) {
                 var planSel = el.plan && el.plan.value;
                 var price = planSel === "done-for-you" ? 8999 : 5999;
-                // referral_code: what the visitor typed / what ?ref= pre-filled (a code like K7M2Q). Register
+                // referral_code: what the visitor typed / what ?ref= pre-filled (a code like AKA736). Register
                 // plan, lead_source and referral_code as custom dimensions in GA4 to see them in reports.
                 var refCode = el.referral ? el.referral.value.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 20) : "";
                 window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", form_page: location.pathname });
@@ -234,7 +234,7 @@
 // ?ref=AKASH on any page is remembered for 30 days and pre-fills "Referred by" on every lead form.
 (function () {
   "use strict";
-  var KEY = "gs_ref", DAYS = 30, CODE_RE = /^[A-Za-z0-9]{2,15}$/; // new codes like K7M2Q and older name codes like JOHN2
+  var KEY = "gs_ref", DAYS = 30, CODE_RE = /^[A-Za-z0-9]{2,15}$/; // codes like AKA736, older K7M2Q and name codes like JOHN2
   function save(code) { try { localStorage.setItem(KEY, JSON.stringify({ c: code, t: Date.now() })); } catch (e) {} }
   function load() {
     try {

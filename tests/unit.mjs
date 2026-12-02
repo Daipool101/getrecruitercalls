@@ -243,3 +243,39 @@ test("normalizeCode accepts new codes (any case, spaces) and old name codes", ()
   assert.equal(normalizeCode("K7M-2Q"), "");
   assert.equal(isRandomCode("K7M2O"), false); // O is not in the alphabet
 });
+
+
+/* ---------------- Name + digits codes (since 3 Dec 2026) ---------------- */
+import { referralCode, namePrefix, isNameDigitCode } from "../src/referral.js";
+
+test("referral code = first 3 letters of the name + 3 digits (2-9)", () => {
+  for (let i = 0; i < 500; i++) {
+    const c = referralCode("Akash Jaiswal");
+    assert.match(c, /^AKA[2-9]{3}$/);
+    assert.ok(isNameDigitCode(c));
+  }
+  assert.match(referralCode("Nishit Salian"), /^NIS[2-9]{3}$/);
+  assert.match(referralCode("Akash", 4), /^AKA[2-9]{4}$/);
+  assert.match(referralCode("Akash", 5), /^AKA[2-9]{5}$/);
+});
+
+test("name prefix handles short, accented, punctuated and non-Latin names", () => {
+  assert.equal(namePrefix("Om Prakash"), "OMP"); // short first name borrows from the surname
+  assert.equal(namePrefix("  priya   sharma "), "PRI");
+  assert.equal(namePrefix("José María"), "JOS");
+  assert.equal(namePrefix("O'Brien"), "OBR");
+  assert.match(namePrefix("Jo"), /^JO[BCDFGHJKMNPQRSTVWXYZ]$/); // padded with a random consonant
+  assert.match(namePrefix("A"), /^A[BCDFGHJKMNPQRSTVWXYZ]{2}$/);
+  assert.match(namePrefix("अमित शर्मा"), /^[BCDFGHJKMNPQRSTVWXYZ]{3}$/); // non-Latin → random letters
+  assert.match(namePrefix(""), /^[BCDFGHJKMNPQRSTVWXYZ]{3}$/);
+});
+
+test("name + digits codes are normalised from any case; digits 0/1 are never used", () => {
+  assert.equal(normalizeCode("aka736"), "AKA736");
+  assert.equal(normalizeCode(" Aka 7362 "), "AKA7362");
+  assert.equal(isNameDigitCode("AKA0736"), false);
+  assert.equal(isNameDigitCode("AKA1736"), false);
+  const digits = new Set();
+  for (let i = 0; i < 3000; i++) for (const d of referralCode("Test").slice(3)) digits.add(d);
+  assert.deepEqual([...digits].sort().join(""), "23456789");
+});

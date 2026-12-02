@@ -6,7 +6,7 @@ const earn = (p) => Math.round((p.price * REFERRAL_PERCENT) / 100);
 const FAQS = [
   { q: "How much do I earn?", a: `<p>${REFERRAL_PERCENT}% of the plan your friend buys: ${PLANS.map((p) => `<b>${inr(earn(p))}</b> on ${esc(p.name)} (${inr(p.price)})`).join(" and ")}. No limit on how many people you refer.</p>` },
   { q: "When and how do I get paid?", a: "<p>After your friend pays for their plan, we send your share to the Google Pay / UPI number you give us. We’ll message you on WhatsApp when it’s sent.</p>" },
-  { q: "What is my referral code?", a: "<p>A unique 5-character code made just for you, for example <b>K7M2Q</b>, plus your own share link. Your friend opens your link and the code fills in automatically, or types it in the “Referred by” box. Small or capital letters both work.</p>" },
+  { q: "What is my referral code?", a: "<p>The first 3 letters of your name plus a few numbers, for example <b>AKA736</b>, made just for you, plus your own share link. Your friend opens your link and the code fills in automatically, or types it in the “Referred by” box. Small or capital letters both work.</p>" },
   { q: "I forgot my code. What do I do?", a: "<p>Fill this form again with the same mobile number and we’ll show your existing code.</p>" },
   { q: "Can I use my own code?", a: "<p>No. Referrals only count for other people. If you want our service yourself, just sign up normally.</p>" },
   { q: "Who should I refer?", a: "<p>Anyone on Naukri who isn’t getting recruiter calls: friends, colleagues, juniors from college, people on notice period or after a layoff.</p>" },
@@ -41,7 +41,7 @@ export default {
       <span class="kicker">How it works</span>
       <h2 class="mt-0">3 steps. No limit.</h2>
       <ol class="ref-steps">
-        <li><b>Get your code</b><span>Fill the form. You instantly get a unique code like <code>K7M2Q</code> and your share link.</span></li>
+        <li><b>Get your code</b><span>Fill the form. You instantly get your code, like <code>AKA736</code>, and your share link.</span></li>
         <li><b>Share it</b><span>Send your link on WhatsApp. Friends who open it are tagged to you automatically.</span></li>
         <li><b>Get paid</b><span>When your friend pays for a plan, you get ${REFERRAL_PERCENT}% on Google Pay / UPI.</span></li>
       </ol>

@@ -47,7 +47,8 @@ async function newLead(extra = {}) {
   const fields = { name: `Pay Test ${Date.now() % 1e5}${seq}`, phone: phone(), email: "pay.test@example.com", experience: "1-3 yrs", plan: "makeover", target_role: "Data Analyst", ...extra };
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   fd.append("resume", new Blob([PDF], { type: "application/pdf" }), "cv.pdf");
-  const r = await fetch(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: ORIGIN }, body: fd });
+  const send = () => fetch(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: ORIGIN }, body: fd });
+  const r = await send().catch(() => new Promise((ok_) => setTimeout(ok_, 700)).then(send)); // local dev may drop a socket while wrangler d1 runs
   return { ...(await r.json()), name: fields.name };
 }
 
@@ -164,7 +165,12 @@ ok(row.commission_status === "earned" && row.commission_inr === 1800, "after pay
 
 // ---------- 7b. Old name codes keep working (option A) ----------
 console.log("Old name codes");
-ok(/^[23456789BCDFGHJKMNPQRSTVWXYZ]{5}$/.test(pr.code), `new partner got a random code (${pr.code})`);
+ok(/^PAY[2-9]{3,5}$/.test(pr.code), `new partner got a name + digits code (${pr.code})`);
+// The random codes given on 2-3 Dec (K7M2Q style) must keep working too.
+const R5 = "Q" + "7M2K" ;
+sqlLocal(`INSERT INTO referrers (code, code_base, name, phone, upi_phone, email) VALUES ('${R5}', '${R5}', 'Random Era', '9${String(Date.now()).slice(-9)}', '9${String(Date.now()).slice(-9)}', 'r5@example.com')`);
+const r5lead = await newLead({ name: "Random Era Buyer", referral: R5.toLowerCase() });
+ok(r5lead.source === "referral", `older random code ${R5} still counts as a referral`);
 const legacyPhone = phone();
 const LEG = "OLDNAME" + String.fromCharCode(65 + (Date.now() % 26));
 sqlLocal(`INSERT INTO referrers (code, code_base, name, phone, upi_phone, email) VALUES ('${LEG}', '${LEG}', 'Oldname Partner', '${legacyPhone}', '${legacyPhone}', 'old@example.com')`);

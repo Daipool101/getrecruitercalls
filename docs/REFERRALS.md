@@ -5,10 +5,10 @@
 ## The flow
 
 1. **Partner signs up** at <https://getshortlisted.in/refer/> — name, WhatsApp number, Google Pay / UPI number, email.
-   - Their **code is a random 5-character code** like **K7M2Q** (since 2 Dec 2026; no 0/O, 1/I/L, no vowels). Older partners keep their name codes (AKASH, AKASH2), which still work everywhere. One code per mobile number.
+   - Their **code = first 3 letters of their name + 3 digits**, like **AKA736** (since 3 Dec 2026; digits 2-9 only; if taken → other digits, then 4 digits AKA7362). Older codes (AKASH, AKASH2, and K7M2Q-style from 2-3 Dec) still work everywhere. One code per mobile number.
    - Same mobile number again → they get their **existing code** back (this is also "forgot my code").
-   - Nishit gets an email: **"New referral partner: Akash Sharma (K7M2Q)"** with their GPay number.
-2. **Partner shares** their link `https://getshortlisted.in/?ref=K7M2Q` (WhatsApp share button on the page).
+   - Nishit gets an email: **"New referral partner: Akash Sharma (AKA736)"** with their GPay number.
+2. **Partner shares** their link `https://getshortlisted.in/?ref=AKA736` (WhatsApp share button on the page).
    - Anyone who opens the link has the code **remembered for 30 days** and pre-filled in every form ("✓ Referred by Akash").
 3. **Client fills any form** — the "Referred by someone?" box takes a **code or the partner's full name**.
 4. **Lead email** to Nishit shows the source in the subject and at the top:

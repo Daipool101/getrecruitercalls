@@ -139,7 +139,7 @@ if (!READONLY) {
   console.log("\nReferrals:");
   const rnd = () => Array.from({ length: 6 }, () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)]).join("");
   const first = "Zz" + rnd();
-  const NEW_CODE = /^[23456789BCDFGHJKMNPQRSTVWXYZ]{5}$/; // random 5-char codes (no 0/O, 1/I/L, no vowels)
+  const NEW_CODE = /^[A-Z]{3}[2-9]{3,5}$/; // first 3 letters of the name + digits, e.g. AKA736
   let CODE = "";
   const phoneA = "9" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0");
   const phoneB = "8" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0");
@@ -152,8 +152,8 @@ if (!READONLY) {
   r = await partner({ name: `${first} Tester`, phone: phoneA, upi_same: "1", email: "partner.a@example.com" });
   j = await r.json();
   CODE = j.code || "";
-  ok(r.status === 200 && j.ok && NEW_CODE.test(CODE) && !j.existing && j.link.endsWith(`/?ref=${CODE}`), `partner sign-up returns a random 5-character code (${j.code}) + share link`);
-  ok(!CODE.includes(first.toUpperCase().slice(0, 3)), "the code does not contain the partner's name");
+  ok(r.status === 200 && j.ok && NEW_CODE.test(CODE) && !j.existing && j.link.endsWith(`/?ref=${CODE}`), `partner sign-up returns name + digits code (${j.code}) + share link`);
+  ok(CODE.startsWith(first.toUpperCase().slice(0, 3)), "the code starts with the first 3 letters of the name");
 
   r = await partner({ name: `${first} Again`, phone: `+91 ${phoneA}`, upi_same: "1", email: "partner.a2@example.com" });
   j = await r.json();
@@ -162,10 +162,10 @@ if (!READONLY) {
   r = await partner({ name: `${first} Second`, phone: phoneB, upi_phone: "9123456780", email: "partner.b@example.com" });
   j = await r.json();
   ok(r.status === 200 && j.ok && NEW_CODE.test(j.code) && j.code !== CODE, `same first name gets a different code (${j.code})`);
-  // 30 people signing up at the same moment → 30 different codes.
-  const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => partner({ name: `Burst ${rnd()}`, phone: "7" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0"), upi_same: "1", email: `burst${i}@example.com` }).then((x) => x.json())));
+  // 30 people with the SAME first name signing up at the same moment → 30 different codes (forces clashes + retries).
+  const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => partner({ name: `Burst Tester${i}`, phone: "7" + String(Math.floor(1e8 + Math.random() * 8e8)).padStart(9, "0"), upi_same: "1", email: `burst${i}@example.com` }).then((x) => x.json())));
   const codes = burst.map((x) => x.code);
-  ok(burst.every((x) => x.ok && NEW_CODE.test(x.code)) && new Set(codes).size === codes.length, "30 simultaneous sign-ups → 30 unique codes");
+  ok(burst.every((x) => x.ok && NEW_CODE.test(x.code) && x.code.startsWith("BUR")) && new Set(codes).size === codes.length, `30 people named "Burst…" at once → 30 unique BUR codes`);
 
   r = await partner({ name: "X", phone: phoneB, upi_same: "1", email: "a@b.co" });
   ok(r.status === 422, "partner: short name rejected");

@@ -2,8 +2,10 @@
  * Referral programme - pure helpers (no Cloudflare imports, so they are unit-testable with plain Node).
  *
  * Rules
- *  - New partners (since 2 Dec 2026) get a random 5-character code like K7M2Q (randomCode). No 0/O, 1/I/L and no
- *    vowels, so codes are easy to read and can never spell a word. Older name codes (AKASH, AKASH2) keep working.
+ *  - New partners (since 3 Dec 2026) get "first 3 letters of their name + 3 random digits", e.g. AKA736, NIS628
+ *    (referralCode). Digits are 2-9 only (no 0/1 vs O/I confusion). If a code is taken: try again, then 4 digits
+ *    (AKA7362), then 5. Names shorter than 3 letters borrow from the surname; non-Latin names get random letters.
+ *  - All older codes keep working: name codes (AKASH, AKASH2) and the random codes used on 2-3 Dec (K7M2Q).
  *  - A lead can type a code OR the partner's full name. We match code first, then exact full name.
  *  - Commission = 20% of the plan price, payable only after the referred client pays.
  *  - A partner cannot earn on their own lead (same mobile number) → "self-referral".
@@ -64,16 +66,45 @@ export function randomCode(length = NEW_CODE_LENGTH, getRandomValues = (a) => cr
   return out;
 }
 
-/** True for the new-style random codes. */
+/** True for the 5-character random codes used on 2-3 Dec 2026 (still valid). */
 export const isRandomCode = (s) => new RegExp(`^[${CODE_ALPHABET}]{${NEW_CODE_LENGTH}}$`).test(String(s || ""));
+
+const PAD_LETTERS = "BCDFGHJKMNPQRSTVWXYZ";
+const CODE_DIGITS = "23456789";
+function pick(chars, count, getRandomValues) {
+  const n = chars.length, limit = 256 - (256 % n);
+  let out = "";
+  while (out.length < count) {
+    for (const b of getRandomValues(new Uint8Array(16))) {
+      if (b < limit) out += chars[b % n];
+      if (out.length === count) break;
+    }
+  }
+  return out;
+}
+
+/** "Akash Jaiswal" → "AKA"; "Om Prakash" → "OMP"; "Jo" → "JO" + 1 random letter; "अमित" → 3 random letters. */
+export function namePrefix(name, getRandomValues = (a) => crypto.getRandomValues(a)) {
+  const parts = String(name || "").normalize("NFKD").toUpperCase().replace(/[^A-Z\s]/g, "").split(/\s+/).filter(Boolean);
+  const letters = parts.join("").slice(0, 3);
+  return letters + (letters.length < 3 ? pick(PAD_LETTERS, 3 - letters.length, getRandomValues) : "");
+}
+
+/** Referral code for a new partner: name prefix + random digits, e.g. AKA736 (digits = 3, 4 or 5). */
+export function referralCode(name, digits = 3, getRandomValues = (a) => crypto.getRandomValues(a)) {
+  return namePrefix(name, getRandomValues) + pick(CODE_DIGITS, digits, getRandomValues);
+}
+
+/** True for name + digits codes (AKA736, AKA7362, AKA73621). */
+export const isNameDigitCode = (s) => /^[A-Z]{3}[2-9]{3,5}$/.test(String(s || ""));
 
 /**
  * What a visitor typed, if it looks like a referral code → normalised (capitals, no spaces); otherwise "".
- * Accepts new codes ("k7m2q" → "K7M2Q") and old name codes ("akash", " Akash2 " → "AKASH2").
+ * Accepts current codes ("aka736" → "AKA736"), the 2-3 Dec random codes ("k7m2q") and old name codes ("Akash2").
  */
 export function normalizeCode(s) {
   const t = String(s || "").trim().toUpperCase().replace(/\s+/g, "");
-  return isRandomCode(t) || /^[A-Z]{2,12}\d{0,3}$/.test(t) ? t : "";
+  return isNameDigitCode(t) || isRandomCode(t) || /^[A-Z]{2,12}\d{0,3}$/.test(t) ? t : "";
 }
 
 /** Collapse whitespace, strip control characters, cap length. */
