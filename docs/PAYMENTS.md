@@ -27,7 +27,15 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
-## Chosen path (2 Dec 2026): LIVE Zoho, private ₹1 test mode, no sandbox
+## Current path (3 Dec 2026): SANDBOX first (self-serve toggle in the Zoho dashboard), then live
+- `ZOHO_ENV: "sandbox"`, `PAYMENTS_ENABLED: "test"` (already set; does nothing until the keys + APP_SECRET exist).
+- Sandbox keys come from paymentssandbox.zoho.in (Sandbox mode ON). `TEST_AMOUNT_INR`: `plan` = real prices in fake money,
+  or a number (≤ ₹500 UPI succeeds, ₹501-1,000 UPI fails). Cards: 4111 1111 1111 1111, name "Failure" = failed payment.
+  Net banking: "Success Test Bank" / "Failure Test Bank".
+- When Zoho approves live: replace ZOHO_ACCOUNT_ID / ZOHO_SIGNING_KEY / ZOHO_WEBHOOK_KEY with live values, Claude sets
+  `ZOHO_ENV: "live"`, Nishit opens the connect link again, one ₹1 live test (TEST_AMOUNT_INR=1), then go live for all.
+
+## Earlier plan (2 Dec 2026): LIVE Zoho, private ₹1 test mode, no sandbox
 - `ZOHO_ENV: "live"`, `PAYMENTS_ENABLED: "test"` → only emails in the `TEST_EMAILS` secret get the checkout, at `TEST_AMOUNT_INR`
   (default ₹1). Everyone else sees the site exactly as today. Test payments are labelled [TEST], never earn referral commission.
 - Zoho is connected with a secret setup link: `https://getshortlisted.in/api/zoho/connect?key=<SETUP_KEY>` (Nishit opens it,

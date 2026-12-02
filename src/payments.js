@@ -187,12 +187,19 @@ export function createPayments(deps) {
   const enabled = (env, url) => payMode(env, url) !== "off";
   const testEmails = (env) => String(env.TEST_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   const isTestLead = (env, lead) => !!lead && testEmails(env).includes(String(lead.email || "").toLowerCase());
-  const testAmount = (env) => { const n = Math.round(Number(env.TEST_AMOUNT_INR)); return n >= 1 && n <= 100 ? n : 1; };
+  // TEST_AMOUNT_INR: a number (default ₹1; max ₹100 live, ₹1,000 in sandbox so Zoho's "₹501-1,000 UPI fails" test
+  // amounts can be used), or "plan" in sandbox = the real plan price (fake money, realistic amounts).
+  const testAmount = (env, plan) => {
+    const sandbox = mode(env) === "sandbox";
+    if (sandbox && String(env.TEST_AMOUNT_INR || "").toLowerCase() === "plan") return PLAN_PRICES[plan];
+    const n = Math.round(Number(env.TEST_AMOUNT_INR));
+    return n >= 1 && n <= (sandbox ? 1000 : 100) ? n : 1;
+  };
   /** Can this lead pay right now, and how much? null = no checkout for this lead. */
   function checkoutFor(env, url, lead) {
     const m = payMode(env, url);
     if (m === "live") return { amount: null, test: false };
-    if (m === "test" && isTestLead(env, lead)) return { amount: testAmount(env), test: true };
+    if (m === "test" && isTestLead(env, lead)) return { amount: testAmount(env, PLAN_PRICES[lead.plan] ? lead.plan : "makeover"), test: true };
     return null;
   }
 

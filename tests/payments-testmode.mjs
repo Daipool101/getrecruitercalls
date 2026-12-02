@@ -7,7 +7,9 @@ import { execFileSync } from "node:child_process";
 const BASE = "http://127.0.0.1:8787";
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log("  ✓ " + m); } else { fail++; console.log("  ✗ " + m); } };
-const get = (p, o = {}) => fetch(p.startsWith("http") ? p : BASE + p, { redirect: "manual", ...o });
+// Local dev can drop an idle socket while wrangler d1 runs: retry once.
+const fetchR = (u, o) => fetch(u, o).catch(() => new Promise((r) => setTimeout(r, 700)).then(() => fetch(u, o)));
+const get = (p, o = {}) => fetchR(p.startsWith("http") ? p : BASE + p, { redirect: "manual", ...o });
 const loc = (r) => r.headers.get("location") || "";
 const abs = (u) => (u.startsWith("http") ? u : BASE + u);
 const sql = (q) => JSON.parse(execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "getrecruitercalls-db", "--local", "--json", `--command=${q}`], { encoding: "utf8" }))[0].results;
@@ -18,7 +20,7 @@ async function lead(email, extra = {}) {
   const fd = new FormData();
   for (const [k, v] of Object.entries({ name: `Mode Test ${n}`, phone: "9" + String(Date.now() % 1e6).padStart(6, "0") + String(n++).padStart(3, "0"), email, experience: "1-3 yrs", plan: "done-for-you", target_role: "Analyst", ...extra })) fd.append(k, v);
   fd.append("resume", new Blob([PDF], { type: "application/pdf" }), "cv.pdf");
-  return (await fetch(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: BASE }, body: fd })).json();
+  return (await fetchR(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: BASE }, body: fd })).json();
 }
 
 console.log("₹1 test mode");
@@ -45,7 +47,7 @@ const l = sql(`SELECT paid_amount FROM leads WHERE id = ${t.id}`)[0];
 ok(l.paid_amount === 1, "lead shows ₹1 paid");
 
 const partnerPhone = "8" + String(Date.now() % 1e9).padStart(9, "0");
-const pr = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
+const pr = await (await fetchR(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
   body: JSON.stringify({ name: "Modetest Partner", phone: partnerPhone, upi_phone: partnerPhone, email: "mp@example.com", upi_same: "on" }) })).json();
 const rl = await lead(testEmail, { referral: pr.code });
 const a1 = await get(rl.pay_url); const a2 = await get(abs(loc(a1)) + "?outcome=success"); await get(abs(loc(a2)));

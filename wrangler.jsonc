@@ -64,7 +64,8 @@
   "vars": {
     "NOTIFY_FROM": "leads@getshortlisted.in",
     "SITE_URL": "https://getshortlisted.in",
-    "PAYMENTS_ENABLED": "0",
+    // "test" = only emails in the TEST_EMAILS secret see checkout. Stays fully OFF until the Zoho keys + APP_SECRET exist.
+    "PAYMENTS_ENABLED": "test",
     "ZOHO_ENV": "sandbox"
   },
 
