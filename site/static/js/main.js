@@ -22,31 +22,41 @@
   }
 
   // ---------------- Mobile number fields (every type="tel" on the site) ----------------
-  // Only digits (plus an optional +91 / 91 / 0 prefix and spaces) and never more than a 10-digit Indian mobile.
-  // Pasting "+91 98765 43210", "09876543210" or "98765-43210" still works.
+  // A fixed "+91" label sits in front; the box holds only the 10-digit mobile. Autofill or paste of
+  // "+91 98765 43210", "919876543210" or "09876543210" is turned into "9876543210" automatically.
   function cleanPhone(v) {
-    var s = String(v || "").replace(/[^\d+ ]/g, "").replace(/(?!^)\+/g, "");
-    var digits = s.replace(/\D/g, "");
-    var plus = s.trim().charAt(0) === "+";
-    var max = plus || /^91/.test(digits) && digits.length > 10 ? 12 : /^0/.test(digits) ? 11 : 10;
-    if (digits.length <= max) return s.replace(/\s{2,}/g, " ");
-    // Too long: keep the prefix and the first allowed digits, drop the rest.
-    var kept = digits.slice(0, max);
-    return (plus ? "+" : "") + (max === 12 ? kept.slice(0, 2) + " " + kept.slice(2) : kept);
+    var raw = String(v || "");
+    var d = raw.replace(/\D/g, "");
+    if (d.length === 12 && /^91/.test(d)) d = d.slice(2);        // +91 / 91 prefix (autofill, paste)
+    else if (d.length === 11 && /^0/.test(d)) d = d.slice(1);    // leading 0
+    else if (/^\s*\+\s*91/.test(raw) && d.length > 10) d = d.slice(2);
+    return d.slice(0, 10);
   }
   Array.prototype.forEach.call(document.querySelectorAll('input[type="tel"]'), function (input) {
-    input.setAttribute("maxlength", "15");
-    input.addEventListener("input", function () {
+    input.setAttribute("maxlength", "16"); // room for a pasted "+91 98765 43210"; cleaned to 10 digits below
+    input.setAttribute("inputmode", "numeric");
+    if (input.getAttribute("autocomplete") === "tel") input.setAttribute("autocomplete", "tel-national");
+    if (/^98X+$/.test(input.getAttribute("placeholder") || "")) input.setAttribute("placeholder", "10-digit mobile number");
+    if (!input.parentNode.classList.contains("tel-wrap")) {
+      var wrap = document.createElement("span");
+      wrap.className = "tel-wrap";
+      wrap.innerHTML = '<span class="tel-cc" aria-hidden="true">+91</span>';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+    }
+    var fix = function () {
       var c = cleanPhone(input.value);
       if (c !== input.value) input.value = c;
-      var d = c.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "");
       // Gentle live check once 10 digits are in: Indian mobiles start with 6, 7, 8 or 9.
       // (setTimeout: the forms' own "input" handlers clear red borders after this one runs.)
       setTimeout(function () {
-        if (d.length === 10 && !/^[6-9]/.test(d)) input.setAttribute("aria-invalid", "true");
+        if (c.length === 10 && !/^[6-9]/.test(c)) input.setAttribute("aria-invalid", "true");
         else input.removeAttribute("aria-invalid");
       }, 0);
-    });
+    };
+    input.addEventListener("input", fix);
+    input.addEventListener("change", fix); // some browsers' autofill fires only "change"
+    if (input.value) fix();
   });
 
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
