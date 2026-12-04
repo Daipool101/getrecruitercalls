@@ -198,14 +198,20 @@ export function createPayments(deps) {
     return n >= 1 && n <= (sandbox ? 1000 : 100) ? n : 1;
   };
   /**
-   * Payment methods offered on Zoho's checkout. PAYMENT_METHODS (comma list: upi, card, net_banking, wallet,
-   * bank_transfer); default "upi" only, because UPI costs us far less per payment than cards or net banking.
+   * Payment methods offered on Zoho's checkout. Default (owner's decision 6 Dec 2026): ALL methods enabled in Zoho
+   * (UPI, cards, net banking...), so we send no restriction at all, exactly as in the sandbox tests of 5 Dec.
+   * Optional PAYMENT_METHODS (comma list: upi, card, net_banking, wallet, bank_transfer) narrows it, e.g. "upi".
+   * restrictedMethods() = null means "no restriction".
    */
   const PAY_METHODS = ["upi", "card", "net_banking", "wallet", "bank_transfer"];
-  function paymentMethods(env) {
-    const list = String(env.PAYMENT_METHODS || "upi").toLowerCase().split(",").map((s) => s.trim()).filter((m) => PAY_METHODS.includes(m));
-    return list.length ? [...new Set(list)] : ["upi"];
+  function restrictedMethods(env) {
+    const raw = String(env.PAYMENT_METHODS || "").trim().toLowerCase();
+    if (!raw || raw === "all") return null;
+    const list = raw.split(",").map((s) => s.trim()).filter((m) => PAY_METHODS.includes(m));
+    return list.length ? [...new Set(list)] : null;
   }
+  // What the hand-off screen says before Zoho.
+  const shownMethods = (env) => restrictedMethods(env) || ["upi", "card", "net_banking"];
 
   /** Can this lead pay right now, and how much? null = no checkout for this lead. */
   function checkoutFor(env, url, lead) {
@@ -345,7 +351,7 @@ export function createPayments(deps) {
     const plan = PLAN_PRICES[planId] ? planId : "makeover";
     const co = checkoutFor(env, url, { email, plan });
     if (!co) return null;
-    return { amount: co.test ? testAmount(env, plan) : PLAN_PRICES[plan], methods: paymentMethods(env), test: co.test };
+    return { amount: co.test ? testAmount(env, plan) : PLAN_PRICES[plan], methods: shownMethods(env), test: co.test };
   }
 
   /* ---------- GET /api/pay ---------- */
@@ -369,8 +375,8 @@ export function createPayments(deps) {
 
     const back = `${siteUrl(env, url)}/api/pay/return`;
     const phone = String(lead.phone || "").replace(/\D/g, "").slice(-10);
-    // Plain-ASCII text only (Zoho may refuse symbols like "·"). If Zoho refuses the UPI-only setting, retry once
-    // without it so the customer always reaches the checkout (cards/net banking then show too). Fix 6 Dec 2026.
+    // Plain-ASCII text only (Zoho may refuse symbols like "·"). If Zoho refuses a PAYMENT_METHODS restriction, retry
+    // once without it so the customer always reaches the checkout. Fix 6 Dec 2026.
     const sessionBody = (withMethods) => ({
       amount, currency: "INR",
       description: `GetShortlisted ${PLAN_NAMES[plan]} - Order GS-${lead.id}`,
@@ -378,7 +384,7 @@ export function createPayments(deps) {
       invoice_number: `GS-${lead.id}`,
       expires_in: 900,
       configurations: {
-        ...(withMethods ? { allowed_payment_methods: paymentMethods(env) } : {}),
+        ...(withMethods && restrictedMethods(env) ? { allowed_payment_methods: restrictedMethods(env) } : {}),
         hosted_checkout_parameters: {
           success_url: back, failure_url: back,
           description: `${PLAN_NAMES[plan]} - Order GS-${lead.id}`,
@@ -394,7 +400,8 @@ export function createPayments(deps) {
       try {
         data = await zohoApi(env, url, "/paymentsessions", { method: "POST", body: sessionBody(true) });
       } catch (err) {
-        console.error("create payment session (UPI only) failed, retrying without allowed_payment_methods:", err.message);
+        if (!restrictedMethods(env)) throw err;
+        console.error("create payment session (restricted methods) failed, retrying without allowed_payment_methods:", err.message);
         data = await zohoApi(env, url, "/paymentsessions", { method: "POST", body: sessionBody(false) });
       }
       session = data.payments_session || data.payment_session || data;

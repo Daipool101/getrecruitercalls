@@ -229,7 +229,7 @@
                 '<h2 class="form-title">Almost done' + (first ? ", " + first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : "") + '!</h2>' +
                 '<div class="ph-order"><div><b>' + PLAN[0] + '</b><small>' + PLAN[1] + '</small></div><b class="ph-price">₹' + amount + '</b></div>' +
                 (upiOnly ? '<p class="ph-pay">Pay with any UPI app</p><ul class="ph-apps"><li>Google Pay</li><li>PhonePe</li><li>Paytm</li><li>BHIM</li></ul>'
-                         : '<p class="ph-pay">Pay by UPI, card or net banking</p>') +
+                         : '<p class="ph-pay">Choose how to pay on the next page</p><ul class="ph-apps"><li>UPI (GPay, PhonePe, Paytm)</li><li>Debit / credit card</li><li>Net banking</li></ul>') +
                 '<a class="btn btn-gold btn-block ph-go" href="' + safeUrl + '">Pay ₹' + amount + ' securely</a>' +
                 '<div class="ph-bar" aria-hidden="true"><i></i></div>' +
                 '<p class="ph-note">🔒 Secure checkout by Zoho Payments. Taking you there in a moment…</p>' +

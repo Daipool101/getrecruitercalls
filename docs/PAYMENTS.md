@@ -28,7 +28,8 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
 ## Checkout settings (6 Dec 2026, Nishit's feedback)
-- UPI only by default (`PAYMENT_METHODS` secret/var can widen it: `upi,card,net_banking`). Cards/net banking cost ~4x more per payment.
+- All methods by default: UPI, cards, net banking (owner's decision 6 Dec 2026, after trying UPI-only). Optional
+  `PAYMENT_METHODS` var narrows it (e.g. `upi`). Text sent to Zoho must be plain ASCII (a "·" broke checkout on 6 Dec).
 - Checkout description: "<Plan> · Order GS-<lead id>" (no customer name). Hand-off screen before Zoho: plan, exact amount, UPI apps.
 - Business name/logo on Zoho's checkout page come from Zoho → Settings → Branding (sandbox shows "Sandbox account").
 
