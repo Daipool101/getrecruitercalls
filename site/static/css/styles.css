@@ -1059,3 +1059,22 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 .tel-cc { display: grid; place-items: center; padding: 0 12px; font-weight: 700; color: var(--m-navy); background: #EEF3FF; border: 1.5px solid #D6DEEC; border-right: 0; border-radius: 10px 0 0 10px; font-size: 1rem; }
 .tel-wrap input[type="tel"] { flex: 1; border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
 .tel-wrap:focus-within .tel-cc { border-color: var(--m-blue); }
+
+/* Hand-off screen between the lead form and Zoho checkout */
+.pay-handoff { display: grid; gap: 14px; text-align: left; }
+.ph-steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; font-size: .78rem; font-weight: 700; color: var(--muted); }
+.ph-steps li { flex: 1; padding-top: 8px; border-top: 3px solid #DCE5FA; }
+.ph-steps li.done { color: var(--m-navy); border-color: #1F48D1; }
+.ph-steps li.now { color: #1F48D1; border-color: #1F48D1; }
+.ph-order { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #EEF3FF; border: 1px solid #CFDCFB; border-radius: 14px; padding: 14px 16px; }
+.ph-order small { display: block; color: var(--muted); font-size: .85rem; }
+.ph-order b { color: var(--m-navy); }
+.ph-price { font-size: 1.4rem; white-space: nowrap; }
+.ph-pay { margin: 0; font-weight: 700; color: var(--m-navy); }
+.ph-apps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: -6px 0 0; padding: 0; }
+.ph-apps li { font-size: .82rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #F3F6FC; border: 1px solid #DCE5FA; color: var(--m-navy); }
+.ph-bar { height: 4px; border-radius: 4px; background: #E3EAF9; overflow: hidden; }
+.ph-bar i { display: block; height: 100%; width: 100%; background: #1F48D1; transform-origin: left; animation: phFill 2.6s linear forwards; }
+@keyframes phFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .ph-bar i { animation: none; } }
+.ph-note, .ph-after { margin: 0; font-size: .85rem; color: var(--muted); }

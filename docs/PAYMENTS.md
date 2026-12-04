@@ -27,6 +27,11 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
+## Checkout settings (6 Dec 2026, Nishit's feedback)
+- UPI only by default (`PAYMENT_METHODS` secret/var can widen it: `upi,card,net_banking`). Cards/net banking cost ~4x more per payment.
+- Checkout description: "<Plan> · Order GS-<lead id>" (no customer name). Hand-off screen before Zoho: plan, exact amount, UPI apps.
+- Business name/logo on Zoho's checkout page come from Zoho → Settings → Branding (sandbox shows "Sandbox account").
+
 ## Sandbox results (5 Dec 2026): ALL PASSED
 Card success (₹5,999), card failure ("Failure") + retry, net banking success/failure, UPI success (₹100) and failure (₹600),
 close tab after paying (webhook confirmed), abandon + pay later from the lead email link, "I don't know my password",

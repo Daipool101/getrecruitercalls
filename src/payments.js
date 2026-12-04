@@ -195,6 +195,16 @@ export function createPayments(deps) {
     const n = Math.round(Number(env.TEST_AMOUNT_INR));
     return n >= 1 && n <= (sandbox ? 1000 : 100) ? n : 1;
   };
+  /**
+   * Payment methods offered on Zoho's checkout. PAYMENT_METHODS (comma list: upi, card, net_banking, wallet,
+   * bank_transfer); default "upi" only, because UPI costs us far less per payment than cards or net banking.
+   */
+  const PAY_METHODS = ["upi", "card", "net_banking", "wallet", "bank_transfer"];
+  function paymentMethods(env) {
+    const list = String(env.PAYMENT_METHODS || "upi").toLowerCase().split(",").map((s) => s.trim()).filter((m) => PAY_METHODS.includes(m));
+    return list.length ? [...new Set(list)] : ["upi"];
+  }
+
   /** Can this lead pay right now, and how much? null = no checkout for this lead. */
   function checkoutFor(env, url, lead) {
     const m = payMode(env, url);
@@ -307,6 +317,14 @@ export function createPayments(deps) {
     return payUrl(env, url, leadId);
   }
 
+  /** What the hand-off screen shows before Zoho: amount + methods (null when there's no checkout). */
+  function quoteFor(env, url, email, planId) {
+    const plan = PLAN_PRICES[planId] ? planId : "makeover";
+    const co = checkoutFor(env, url, { email, plan });
+    if (!co) return null;
+    return { amount: co.test ? testAmount(env, plan) : PLAN_PRICES[plan], methods: paymentMethods(env), test: co.test };
+  }
+
   /* ---------- GET /api/pay ---------- */
 
   async function handlePay(url, env) {
@@ -334,14 +352,15 @@ export function createPayments(deps) {
         method: "POST",
         body: {
           amount, currency: "INR",
-          description: `GetShortlisted ${PLAN_NAMES[plan]}`,
+          description: `GetShortlisted ${PLAN_NAMES[plan]} · Order GS-${lead.id}`,
           reference_number: `GS-${lead.id}`,
           invoice_number: `GS-${lead.id}`,
           expires_in: 900,
           configurations: {
+            allowed_payment_methods: paymentMethods(env),
             hosted_checkout_parameters: {
               success_url: back, failure_url: back,
-              description: `${PLAN_NAMES[plan]} for ${String(lead.name).slice(0, 60)}`,
+              description: `${PLAN_NAMES[plan]} · Order GS-${lead.id}`,
               name: String(lead.name).slice(0, 80), email: lead.email,
               ...(phone.length === 10 ? { phone, phone_country_code: "IN" } : {}), // ISO code, per Zoho's example
               udf1: String(lead.id),
@@ -757,5 +776,5 @@ export function createPayments(deps) {
     return null;
   }
 
-  return { route, payLinkFor, cleanup, enabled, payMode, ensurePaySchema };
+  return { route, payLinkFor, quoteFor, cleanup, enabled, payMode, ensurePaySchema };
 }

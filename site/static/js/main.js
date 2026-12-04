@@ -215,9 +215,28 @@
             } catch (x) {}
             // Payments switched on: go straight to Zoho's secure checkout (UPI, card, net banking).
             if (res.pay_url) {
-              form.innerHTML = '<div class="form-success"><h2 class="form-title">Opening secure payment…</h2>' +
-                '<p class="form-sub">Pay by UPI, card or net banking. If nothing happens, <a href="' + res.pay_url.replace(/"/g, "") + '">tap here</a>.</p></div>';
-              setTimeout(function () { location.href = res.pay_url; }, 400);
+              // Hand-off screen: a short order summary, then on to Zoho's secure checkout.
+              var q = res.pay || {};
+              var planId = (el.plan && el.plan.value) || "makeover";
+              var PLAN = { makeover: ["Profile Makeover", "Naukri profile + ATS resume"], "done-for-you": ["Done-For-You Job Search", "Makeover + we apply for you for 1 month"] }[planId] || ["Your plan", ""];
+              var amount = Number(q.amount || (planId === "done-for-you" ? 8999 : 5999)).toLocaleString("en-IN");
+              var upiOnly = !q.methods || (q.methods.length === 1 && q.methods[0] === "upi");
+              var first = (el.name.value.trim().split(/\s+/)[0] || "").replace(/[<>&"']/g, "");
+              var safeUrl = res.pay_url.replace(/"/g, "");
+              form.innerHTML =
+                '<div class="pay-handoff">' +
+                '<ol class="ph-steps" aria-label="Progress"><li class="done">Details</li><li class="now">Payment</li><li>Naukri login</li></ol>' +
+                '<h2 class="form-title">Almost done' + (first ? ", " + first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : "") + '!</h2>' +
+                '<div class="ph-order"><div><b>' + PLAN[0] + '</b><small>' + PLAN[1] + '</small></div><b class="ph-price">₹' + amount + '</b></div>' +
+                (upiOnly ? '<p class="ph-pay">Pay with any UPI app</p><ul class="ph-apps"><li>Google Pay</li><li>PhonePe</li><li>Paytm</li><li>BHIM</li></ul>'
+                         : '<p class="ph-pay">Pay by UPI, card or net banking</p>') +
+                '<a class="btn btn-gold btn-block ph-go" href="' + safeUrl + '">Pay ₹' + amount + ' securely</a>' +
+                '<div class="ph-bar" aria-hidden="true"><i></i></div>' +
+                '<p class="ph-note">🔒 Secure checkout by Zoho Payments. Taking you there in a moment…</p>' +
+                '<p class="ph-after">After paying, you’ll come straight back here to share your Naukri login.</p>' +
+                '</div>';
+              form.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+              setTimeout(function () { location.href = res.pay_url; }, 2600);
               return;
             }
             form.innerHTML =
