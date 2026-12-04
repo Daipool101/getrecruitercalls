@@ -4,7 +4,7 @@ Code: `src/payments.js` (server), `site/pages/pay.mjs` + `site/static/js/secure.
 Status: **built and tested, switched OFF** on the live site (`PAYMENTS_ENABLED: "0"` in `wrangler.jsonc`).
 
 ## How it works (customer view)
-1. Fills the form (resume, plan, referral code) → lead saved, owners emailed (email now includes a **payment link** for follow-ups).
+1. Fills the form (resume, plan, referral code) → lead saved, owners emailed (the lead email does **not** contain the payment link; owner decision 6 Dec).
 2. Goes straight to **Zoho's secure checkout** (UPI / GPay / PhonePe / card / net banking). Zoho emails the receipt.
 3. Comes back → our server asks Zoho's API whether the payment really succeeded (a URL alone is never trusted).
    Zoho's signed **webhook** confirms it too, so closing the tab early is fine.

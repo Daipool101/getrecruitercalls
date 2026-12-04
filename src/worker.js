@@ -241,9 +241,8 @@ async function handleLead(request, env, ctx) {
     // Still try to email the lead so it is never lost.
   }
 
-  // Payments on: the customer goes straight to Zoho's secure checkout; the same link is in the lead email for follow-ups.
+  // Payments on: the customer goes straight to Zoho's secure checkout. The pay link is NOT put in the lead email (owner decision, 6 Dec).
   const payUrl = await payments.payLinkFor(env, new URL(request.url), leadId, lead.email);
-  if (payUrl) lead.pay_url = payUrl;
   ctx.waitUntil(notifyOwner(env, lead, leadId, resume));
   const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, lead.plan, lead.discount_inr) : null;
   return reply(200, { ok: true, id: leadId || null, source: lead.lead_source, discount: lead.discount_inr || 0, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
@@ -691,7 +690,7 @@ const FIELDS = [
   ["Referral commission (20%)", "commission_label"], ["Referral discount (friend)", "discount_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
   ["Name", "name"], ["Phone / WhatsApp", "phone"], ["Email", "email"], ["Plan", "plan_label"], ["Naukri login", "naukri_login"],
   ["Resume", "resume_name"], ["Experience", "experience"], ["Target role", "target_role"], ["Message", "message"],
-  ["Payment link (send if they didn't pay)", "pay_url"], ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
+  ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
 ];
 const resume_kb = (lead) => (lead.resume_size ? `${Math.round(lead.resume_size / 1024)} KB, ` : "");
 const withLabels = (lead) => {

@@ -341,9 +341,10 @@ ok(paidMails.every((m) => m.raw.includes("[TEST] 💰 PAID")), "test-mode paymen
 const pwMails = mails.filter((m) => m.raw.includes(PASSWORD + "-v2"));
 ok(pwMails.length >= inboxCount && pwMails.every((m) => m.subject === `Re: ${leadMails[0].subject}` && m.raw.includes(`In-Reply-To: ${thread}`)), "Naukri login + password emailed in the SAME conversation as the lead");
 ok(!mails.some((m) => m.raw.includes(PASSWORD) && m.subject.startsWith("[")), "password is never in the first lead email");
+ok(leadMails.length > 0 && !mails.some((m) => /\/api\/pay|Payment link/i.test(m.raw.replace(/=\r?\n/g, ""))), "no email ever contains the customer payment link");
 ok(mails.some((m) => m.raw.includes("doesn't know their password") && m.raw.includes(`lead-${b.id}@getshortlisted.in`)), "'doesn't know password' email tells owners to contact on WhatsApp, in that customer's thread");
 const leadMail = leadMails[0];
-ok(leadMail && /\/api\/pay\?l=\d+&amp;s=|\/api\/pay\?l=\d+&s=/.test(leadMail.raw), "lead email includes the payment link (for follow-ups)");
+ok(leadMail && !/\/api\/pay/.test(leadMail.raw.replace(/=\r?\n/g, "")), "lead email does NOT include the payment link (owner decision)");
 
 // ---------- 11. Cleanup ----------
 console.log("Cleanup cron");
