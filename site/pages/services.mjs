@@ -119,7 +119,7 @@ const naukri = servicePage({
 
     <div class="section-head mt-44"><span class="kicker">How it works</span><h2>You share. We fix. Recruiters call.</h2></div>
     <ol class="ref-steps">
-      <li><b>Share your details</b><span>Upload your resume, add your Naukri login email and pick a plan. Takes 60 seconds.</span></li>
+      <li><b>Share your details</b><span>Upload your resume, add your target role and pick a plan. Takes 60 seconds.</span></li>
       <li><b>${COPY.stepTwoTitle}</b><span>${COPY.stepTwoText}</span></li>
       <li><b>We rewrite and update</b><span>Your headline, key skills, summary, employment details, preferences and resume. Written by a person, not a template.</span></li>
       <li><b>You start getting noticed</b><span>Many candidates see more profile views and recruiter calls within about a week.</span></li>

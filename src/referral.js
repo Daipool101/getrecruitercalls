@@ -14,6 +14,11 @@
 export const REFERRAL_RATE = 0.2;
 // Keep in sync with site/config.mjs → PLANS.
 export const PLAN_PRICES = { makeover: 5999, "done-for-you": 8999 };
+// Friend's discount when a VERIFIED referral is used (owner's decision 6 Dec 2026). Keep in sync with site/config.mjs.
+// Partner commission stays 20% of the FULL plan price (commissionFor), not of the discounted amount.
+export const REFERRAL_DISCOUNT = { makeover: 200, "done-for-you": 300 };
+/** Discount in ₹ for this plan on a verified referral (0 for unknown plans). */
+export const discountFor = (plan) => REFERRAL_DISCOUNT[plan] || 0;
 
 export const SOURCE = {
   ORGANIC: "organic",
@@ -152,5 +157,5 @@ export function classifyReferral({ input, byCode = null, byName = [], sameBaseCo
   if (leadLocal && localMobile(referrer.phone) === leadLocal) {
     return { source: SOURCE.SELF, referrer, note: "Partner referred themselves, no commission.", commission: 0 };
   }
-  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan) };
+  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan), discount: discountFor(plan) };
 }

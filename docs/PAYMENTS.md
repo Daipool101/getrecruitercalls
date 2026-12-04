@@ -33,6 +33,13 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Checkout description: "<Plan> · Order GS-<lead id>" (no customer name). Hand-off screen before Zoho: plan, exact amount, UPI apps.
 - Business name/logo on Zoho's checkout page come from Zoho → Settings → Branding (sandbox shows "Sandbox account").
 
+## 6 Dec 2026 changes (owner + Nishit feedback)
+- Lead form no longer asks for the Naukri login: it is asked after payment on /welcome/ (or on WhatsApp while payments are off).
+- Referral discount: verified referral → ₹200 off Profile Makeover / ₹300 off Done-For-You; Zoho is charged the discounted amount,
+  commission stays 20% of the full price. Details: docs/REFERRALS.md.
+- Resumes up to 5 MB. Without R2, files over ~1.9 MB are NOT stored on the website: they reach the owners only as the lead-email
+  attachment (email says "SAVE IT FROM THIS EMAIL"). With R2 on, every size is stored.
+
 ## Sandbox results (5 Dec 2026): ALL PASSED
 Card success (₹5,999), card failure ("Failure") + retry, net banking success/failure, UPI success (₹100) and failure (₹600),
 close tab after paying (webhook confirmed), abandon + pay later from the lead email link, "I don't know my password",

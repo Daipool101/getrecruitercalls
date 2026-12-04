@@ -108,6 +108,33 @@ test("partner using own code → self-referral, no commission", () => {
   assert.equal(r.commission, 0);
 });
 
+/* ---------------- Referral discount (6 Dec 2026) ---------------- */
+import { REFERRAL_DISCOUNT, discountFor } from "../src/referral.js";
+import { REFERRAL_DISCOUNT as SITE_DISCOUNT } from "../site/config.mjs";
+
+test("referral discount: ₹200 Profile Makeover, ₹300 Done-For-You; website shows the same numbers", () => {
+  assert.equal(discountFor("makeover"), 200);
+  assert.equal(discountFor("done-for-you"), 300);
+  assert.equal(discountFor("unknown"), 0);
+  assert.deepEqual(SITE_DISCOUNT, REFERRAL_DISCOUNT);
+});
+
+test("discount only for verified referrals (code or unique name), never unverified / self / organic", () => {
+  const plan = "makeover";
+  assert.equal(classifyReferral({ input: "AKASH", byCode: akash, sameBaseCount: 1, leadPhone: "9876543210", plan: "done-for-you" }).discount, 300);
+  assert.equal(classifyReferral({ input: "Akash Jaiswal", byName: [akash], leadPhone: "9876543210", plan }).discount, 200);
+  assert.ok(!classifyReferral({ input: "Akash Jaiswal", byName: [akash, { ...akash, id: 9 }], leadPhone: "9876543210", plan }).discount);
+  assert.ok(!classifyReferral({ input: "Rahul from office", leadPhone: "9876543210", plan }).discount);
+  assert.ok(!classifyReferral({ input: "AKASH", byCode: akash, sameBaseCount: 1, leadPhone: "+91 93247 00000", plan }).discount);
+  assert.ok(!classifyReferral({ input: "", plan }).discount);
+});
+
+test("commission stays 20% of the FULL price even with the friend's discount", () => {
+  const r = classifyReferral({ input: "AKASH", byCode: akash, sameBaseCount: 1, leadPhone: "9876543210", plan: "makeover" });
+  assert.equal(r.discount, 200);
+  assert.equal(r.commission, 1200);
+});
+
 /* ---------------- Payments (src/payments.js) ---------------- */
 import { createHmac, generateKeyPairSync, createSign } from "node:crypto";
 import {

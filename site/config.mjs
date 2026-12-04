@@ -75,6 +75,8 @@ export const PLANS = [
 ];
 // Referral partners earn this % of the plan their friend buys (keep in sync with src/referral.js → REFERRAL_RATE).
 export const REFERRAL_PERCENT = 20;
+// Friend's discount on a verified referral code (keep in sync with src/referral.js → REFERRAL_DISCOUNT).
+export const REFERRAL_DISCOUNT = { makeover: 200, "done-for-you": 300 };
 
 export const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
 

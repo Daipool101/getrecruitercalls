@@ -117,7 +117,7 @@ ${hero(contactCrumbs, "Get started", "Get your Naukri profile & resume optimized
     <div class="prose">
       <h2 class="mt-0">What happens next?</h2>
       <ol>
-        <li><strong>You share your details:</strong> resume, Naukri login email and the plan you want.</li>
+        <li><strong>You share your details:</strong> resume, target role and the plan you want.</li>
         <li><strong>We message you on WhatsApp</strong> within 24 hours to confirm your plan: ${PLANS.map((p) => `${esc(p.name)} (${inr(p.price)})`).join(" or ")}.</li>
         <li><strong>We optimize</strong> your Naukri profile and resume. On Done-For-You, we also apply to jobs for you.</li>
         <li><strong>You start getting recruiter calls</strong>, and we help you stay visible.</li>

@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var MAX_FILE = 1900000; // keep in sync with src/worker.js (D1 row limit is 2 MB)
+  var MAX_FILE = 5 * 1024 * 1024; // 5 MB, keep in sync with src/worker.js
   var FILE_OK = /\.(pdf|docx?)$/i;
 
   // ---------------- Mobile navigation ----------------
@@ -162,7 +162,7 @@
       if (fileLabel) fileLabel.textContent = f.name + " · " + Math.max(1, Math.round(f.size / 1024)) + " KB";
       form.classList.add("has-file");
       if (!FILE_OK.test(f.name)) return "Please upload your resume as PDF or Word (.pdf, .doc, .docx).";
-      if (f.size > MAX_FILE) return "Your resume file is larger than 2 MB. Please upload a smaller PDF.";
+      if (f.size > MAX_FILE) return "Your resume file is larger than 5 MB. Please upload a smaller PDF.";
       return "";
     }
     if (fileInput) fileInput.addEventListener("change", function () {
@@ -180,7 +180,6 @@
       Array.prototype.forEach.call(form.querySelectorAll("[aria-invalid]"), function (n) { n.removeAttribute("aria-invalid"); });
 
       var phoneDigits = el.phone.value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "");
-      var login = el.naukri_login.value.trim();
       var fileErr = checkFile();
 
       if (el.name.value.trim().length < 2) return setError("Please enter your full name.", el.name);
@@ -188,8 +187,6 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(el.email.value.trim())) return setError("Please enter a valid email address.", el.email);
       if (fileErr === null) return setError("Please upload your resume (PDF or Word).", fileInput);
       if (fileErr) return setError(fileErr, fileInput);
-      if (login && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login) && !/^(\+?91)?[6-9]\d{9}$/.test(login.replace(/[\s-]/g, "")))
-        return setError("Naukri login should be the email or mobile number you use on Naukri.", el.naukri_login);
       if (!el.experience.value) return setError("Please select your experience.", el.experience);
       if (el.target_role.value.trim().length < 2) return setError("Please enter the job role you are targeting.", el.target_role);
 
@@ -206,11 +203,11 @@
             try {
               if (window.gtag) {
                 var planSel = el.plan && el.plan.value;
-                var price = planSel === "done-for-you" ? 8999 : 5999;
+                var price = (planSel === "done-for-you" ? 8999 : 5999) - (Number(res.discount) || 0); // after referral discount
                 // referral_code: what the visitor typed / what ?ref= pre-filled (a code like AKA736). Register
                 // plan, lead_source and referral_code as custom dimensions in GA4 to see them in reports.
                 var refCode = el.referral ? el.referral.value.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 20) : "";
-                window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", form_page: location.pathname });
+                window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", coupon: Number(res.discount) > 0 ? "REFERRAL" : undefined, form_page: location.pathname });
               }
             } catch (x) {}
             // Payments switched on: go straight to Zoho's secure checkout (UPI, card, net banking).
@@ -220,6 +217,9 @@
               var planId = (el.plan && el.plan.value) || "makeover";
               var PLAN = { makeover: ["Profile Makeover", "Naukri profile + ATS resume"], "done-for-you": ["Done-For-You Job Search", "Makeover + we apply for you for 1 month"] }[planId] || ["Your plan", ""];
               var amount = Number(q.amount || (planId === "done-for-you" ? 8999 : 5999)).toLocaleString("en-IN");
+              var disc = Number(q.discount) || 0;
+              var was = disc > 0 ? '<s class="ph-was">₹' + Number(q.list_price || 0).toLocaleString("en-IN") + "</s> " : "";
+              var discLine = disc > 0 ? '<p class="ph-disc">🎉 Referral discount: ₹' + disc.toLocaleString("en-IN") + " off</p>" : "";
               var upiOnly = !q.methods || (q.methods.length === 1 && q.methods[0] === "upi");
               var first = (el.name.value.trim().split(/\s+/)[0] || "").replace(/[<>&"']/g, "");
               var safeUrl = res.pay_url.replace(/"/g, "");
@@ -227,7 +227,7 @@
                 '<div class="pay-handoff">' +
                 '<ol class="ph-steps" aria-label="Progress"><li class="done">Details</li><li class="now">Payment</li><li>Naukri login</li></ol>' +
                 '<h2 class="form-title">Almost done' + (first ? ", " + first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : "") + '!</h2>' +
-                '<div class="ph-order"><div><b>' + PLAN[0] + '</b><small>' + PLAN[1] + '</small></div><b class="ph-price">₹' + amount + '</b></div>' +
+                '<div class="ph-order"><div><b>' + PLAN[0] + '</b><small>' + PLAN[1] + '</small></div><b class="ph-price">' + was + '₹' + amount + '</b></div>' + discLine +
                 (upiOnly ? '<p class="ph-pay">Pay with any UPI app</p><ul class="ph-apps"><li>Google Pay</li><li>PhonePe</li><li>Paytm</li><li>BHIM</li></ul>'
                          : '<p class="ph-pay">Choose how to pay on the next page</p><ul class="ph-apps"><li>UPI (GPay, PhonePe, Paytm)</li><li>Debit / credit card</li><li>Net banking</li></ul>') +
                 '<a class="btn btn-gold btn-block ph-go" href="' + safeUrl + '">Pay ₹' + amount + ' securely</a>' +
@@ -272,6 +272,7 @@
     } catch (e) {}
     return "";
   }
+  function inrJs(n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); }
   function lookup(code, cb) {
     fetch("/api/ref?code=" + encodeURIComponent(code), { headers: { Accept: "application/json" } })
       .then(function (r) { return r.ok ? r.json() : { ok: false }; })
@@ -288,14 +289,28 @@
     var status = input.parentNode.querySelector("[data-ref-status]");
     var initial = status ? status.textContent : "";
     function show(msg, cls) { if (status) { status.textContent = msg; status.className = "hint" + (cls ? " " + cls : ""); } }
+    // Referral discount preview on the plan cards. The real price is always decided by the server.
+    var form = input.closest("form");
+    function prices(disc) {
+      if (!form) return;
+      Array.prototype.forEach.call(form.querySelectorAll(".po-price[data-price]"), function (el) {
+        var plan = (el.closest("label") || el).querySelector('input[name="plan"]');
+        var full = Number(el.getAttribute("data-price")) || 0;
+        var off = disc && plan ? Number(disc[plan.value]) || 0 : 0;
+        el.innerHTML = off > 0 && off < full ? "<s>" + inrJs(full) + "</s> " + inrJs(full - off) : inrJs(full);
+      });
+    }
     function check() {
       var v = input.value.trim();
-      if (!v) return show(initial);
-      if (!CODE_RE.test(v)) return show("Thanks, we’ll match this with our partners.", "warn");
+      if (!v) { prices(null); return show(initial); }
+      if (!CODE_RE.test(v)) { prices(null); return show("Thanks, we’ll match this with our partners. If it matches, your referral discount is applied at checkout.", "warn"); }
       lookup(v, function (j) {
         if (input.value.trim() !== v) return;
-        if (j && j.ok) show("✓ Referred by " + j.first_name + " (code " + j.code + ")", "ok");
-        else show("We couldn’t find this code. We’ll match it by name.", "warn");
+        if (j && j.ok) {
+          var d = j.discount || {};
+          prices(d);
+          show("✓ Code " + j.code + " from " + j.first_name + " applied: ₹" + (d.makeover || 0) + " off Profile Makeover, ₹" + (d["done-for-you"] || 0) + " off Done-For-You", "ok");
+        } else { prices(null); show("We couldn’t find this code. We’ll match it by name.", "warn"); }
       });
     }
     if (stored && !input.value) { input.value = stored; check(); }

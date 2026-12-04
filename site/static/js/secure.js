@@ -96,7 +96,7 @@
           var pw = c.has_password ? '<button class="btn btn-sm btn-dark" data-act="reveal" data-id="' + c.id + '">Show password</button> <span class="pw" data-pw="' + c.id + '"></span>'
             : (c.deleted_at ? "<i>Deleted " + esc(c.deleted_at.slice(0, 10)) + "</i>" : d.no_password ? "<b>Customer doesn’t know it: contact on WhatsApp</b>" : "<i>Not shared yet</i>");
           return '<div class="card admin-card"><h3>' + esc(c.name) + ' <small>#' + c.id + "</small></h3>" +
-            "<p><b>" + esc(({ makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" })[c.plan] || c.plan) + "</b> · ₹" + esc(Number(c.paid_amount || 0).toLocaleString("en-IN")) + " · paid " + esc((c.paid_at || "").slice(0, 10)) + " · " + esc(c.payment_id || "") + "</p>" +
+            "<p><b>" + esc(({ makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" })[c.plan] || c.plan) + "</b> · ₹" + esc(Number(c.paid_amount || 0).toLocaleString("en-IN")) + (Number(c.discount_inr) > 0 ? " (₹" + esc(Number(c.discount_inr).toLocaleString("en-IN")) + " referral discount)" : "") + " · paid " + esc((c.paid_at || "").slice(0, 10)) + " · " + esc(c.payment_id || "") + "</p>" +
             "<p>📞 " + esc(c.phone) + " · ✉️ " + esc(c.email) + "</p>" +
             "<p>Role: " + esc(c.target_role) + " · " + esc(c.experience) + (c.referral_code ? " · Referral " + esc(c.referral_code) + " (₹" + esc(c.commission_inr) + " " + esc(c.commission_status) + ")" : "") + "</p>" +
             "<p>Naukri login: <b>" + esc(c.login || "-") + "</b> · Password: " + pw + "</p>" +

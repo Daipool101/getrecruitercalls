@@ -21,7 +21,7 @@
  */
 import { EmailMessage } from "cloudflare:email";
 import {
-  SOURCE, SOURCE_LABEL, REFERRAL_RATE, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr,
+  SOURCE, SOURCE_LABEL, REFERRAL_RATE, REFERRAL_DISCOUNT, PLAN_PRICES, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
 import { storeResume, migrateResumes } from "./resumes.js";
@@ -34,8 +34,8 @@ const PLANS = { makeover: "Profile Makeover (₹5,999)", "done-for-you": "Done-F
 const LEADS_PER_IP_PER_HOUR = 300;
 const PARTNER_SIGNUPS_PER_IP_PER_HOUR = 100;
 const DUPLICATE_WINDOW_MIN = 10; // same mobile again within 10 min = same lead (double taps on slow networks)
-const MAX_FILE = 1_900_000; // D1 rows are limited to 2 MB
-const MAX_BODY = 2_500_000; // whole request (file + fields)
+const MAX_FILE = 5 * 1024 * 1024; // 5 MB (owner's option B): over ~1.9 MB goes by email only unless R2 is on (see resumes.js)
+const MAX_BODY = 5_900_000; // whole request (file + fields)
 const FILE_TYPES = {
   pdf: { mime: "application/pdf", magic: [0x25, 0x50, 0x44, 0x46] }, // %PDF
   docx: { mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", magic: [0x50, 0x4b, 0x03, 0x04] }, // PK zip
@@ -132,7 +132,7 @@ async function handleLead(request, env, ctx) {
   }
 
   const len = Number(request.headers.get("Content-Length") || 0);
-  if (len > MAX_BODY) return reply(413, { ok: false, error: "Your resume file is too large. Please upload a PDF under 2 MB." });
+  if (len > MAX_BODY) return reply(413, { ok: false, error: "Your resume file is too large. Please upload a PDF under 5 MB." });
 
   let data, file;
   try {
@@ -175,6 +175,7 @@ async function handleLead(request, env, ctx) {
     resume = checked;
   }
   lead.resume_name = resume ? resume.name : "";
+  lead.resume_size = resume ? resume.size : 0;
 
   const errors = validate(lead, !!resume);
   if (errors.length) return reply(422, { ok: false, error: errors[0], errors });
@@ -204,8 +205,8 @@ async function handleLead(request, env, ctx) {
     if (existing) {
       // Already paid: no payment link again (the private page link was shown right after payment).
       const payUrl = existing.paid_at ? null : await payments.payLinkFor(env, new URL(request.url), existing.id, lead.email);
-      const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, lead.plan) : null;
-      return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
+      const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, existing.plan, existing.discount_inr) : null;
+      return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true, discount: Number(existing.discount_inr) || 0, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
     }
     const n = ipRow && ipRow.results && ipRow.results[0] ? ipRow.results[0].n : 0;
     if (n >= ipLimit) {
@@ -223,18 +224,18 @@ async function handleLead(request, env, ctx) {
     const res = await env.DB.prepare(
       `INSERT INTO leads (name, phone, email, naukri_login, plan, resume_name, experience, target_role, message,
                           source_page, utm_source, utm_medium, utm_campaign, ip_hash, user_agent,
-                          lead_source, referral_input, referral_code, referrer_id, referral_note, commission_inr, commission_status, phone_local)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`
+                          lead_source, referral_input, referral_code, referrer_id, referral_note, commission_inr, commission_status, phone_local, discount_inr)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)`
     ).bind(
       lead.name, lead.phone, lead.email, lead.naukri_login || null, lead.plan || null, lead.resume_name || null,
       lead.experience || null, lead.target_role || null, lead.message || null,
       lead.source_page || null, lead.utm_source || null, lead.utm_medium || null, lead.utm_campaign || null,
       ipHash, userAgent,
       lead.lead_source, lead.referral_input || null, lead.referral_code || null, lead.referrer_id || null,
-      lead.referral_note || null, lead.commission_inr || 0, lead.commission_inr ? "pending" : null, phoneLocal || null
+      lead.referral_note || null, lead.commission_inr || 0, lead.commission_inr ? "pending" : null, phoneLocal || null, lead.discount_inr || 0
     ).run();
     leadId = res.meta && res.meta.last_row_id;
-    if (leadId && resume) await storeResume(env, leadId, resume); // R2, or D1 if R2 is unavailable
+    if (leadId && resume) lead.resume_store = await storeResume(env, leadId, resume); // R2, D1, or email-only (big file, no R2)
   } catch (err) {
     console.error("D1 insert failed", err);
     // Still try to email the lead so it is never lost.
@@ -244,8 +245,8 @@ async function handleLead(request, env, ctx) {
   const payUrl = await payments.payLinkFor(env, new URL(request.url), leadId, lead.email);
   if (payUrl) lead.pay_url = payUrl;
   ctx.waitUntil(notifyOwner(env, lead, leadId, resume));
-  const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, lead.plan) : null;
-  return reply(200, { ok: true, id: leadId || null, source: lead.lead_source, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
+  const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, lead.plan, lead.discount_inr) : null;
+  return reply(200, { ok: true, id: leadId || null, source: lead.lead_source, discount: lead.discount_inr || 0, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
 }
 
 /* ------------------------------------------------------------------ */
@@ -280,6 +281,7 @@ async function resolveReferral(env, lead) {
     referrer: c.referrer,
     referral_note: c.note,
     commission_inr: c.commission,
+    discount_inr: c.discount || 0, // friend's referral discount (verified referrals only)
   };
 }
 
@@ -290,7 +292,7 @@ async function handleRefLookup(url, env) {
     await ensureSchema(env);
     const r = await env.DB.prepare("SELECT code, name FROM referrers WHERE code = ?1").bind(code).first();
     if (!r) return json({ ok: false }, 404);
-    return json({ ok: true, code: r.code, first_name: String(r.name).split(" ")[0] });
+    return json({ ok: true, code: r.code, first_name: String(r.name).split(" ")[0], discount: REFERRAL_DISCOUNT });
   } catch (err) {
     console.error("ref lookup failed", err);
     return json({ ok: false }, 500);
@@ -519,7 +521,7 @@ async function verifyTurnstile(secret, token, ip) {
 async function checkFile(file) {
   const ext = (String(file.name || "").toLowerCase().match(/\.(pdf|docx|doc)$/) || [])[1];
   if (!ext) return { error: "Please upload your resume as PDF or Word (.pdf, .doc, .docx)." };
-  if (file.size > MAX_FILE) return { error: "Your resume file is larger than 2 MB. Please upload a smaller PDF." };
+  if (file.size > MAX_FILE) return { error: "Your resume file is larger than 5 MB. Please upload a smaller PDF." };
   if (file.size < 100) return { error: "That resume file looks empty. Please choose the file again." };
   const bytes = new Uint8Array(await file.arrayBuffer());
   const t = FILE_TYPES[ext];
@@ -538,7 +540,7 @@ async function ensureSchema(env) {
   // Fast path: one round-trip proves the newest columns/tables exist (normal case after the first deploy).
   try {
     await env.DB.batch([
-      env.DB.prepare("SELECT phone_local, commission_status FROM leads LIMIT 1"),
+      env.DB.prepare("SELECT phone_local, commission_status, discount_inr FROM leads LIMIT 1"),
       env.DB.prepare("SELECT id FROM referrers LIMIT 1"),
     ]);
     schemaReady = true;
@@ -571,7 +573,8 @@ async function ensureSchema(env) {
     ]);
     // v2 columns (migrations/0002). ALTER fails harmlessly if the column already exists.
     for (const col of ["naukri_login TEXT", "plan TEXT", "resume_name TEXT", "lead_source TEXT", "referral_input TEXT", "referral_code TEXT",
-                       "referrer_id INTEGER", "referral_note TEXT", "commission_inr INTEGER", "commission_status TEXT", "phone_local TEXT"]) {
+                       "referrer_id INTEGER", "referral_note TEXT", "commission_inr INTEGER", "commission_status TEXT", "phone_local TEXT",
+                       "discount_inr INTEGER DEFAULT 0"]) {
       try { await env.DB.prepare(`ALTER TABLE leads ADD COLUMN ${col}`).run(); } catch {}
     }
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone_local, created_at)").run();
@@ -685,21 +688,25 @@ async function notifyOwner(env, lead, leadId, resume) {
 
 const FIELDS = [
   ["Lead source", "source_label"], ["Referred by", "referrer_label"], ["Referrer Google Pay / UPI", "referrer_upi"],
-  ["Referral commission (20%)", "commission_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
+  ["Referral commission (20%)", "commission_label"], ["Referral discount (friend)", "discount_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
   ["Name", "name"], ["Phone / WhatsApp", "phone"], ["Email", "email"], ["Plan", "plan_label"], ["Naukri login", "naukri_login"],
   ["Resume", "resume_name"], ["Experience", "experience"], ["Target role", "target_role"], ["Message", "message"],
   ["Payment link (send if they didn't pay)", "pay_url"], ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
 ];
+const resume_kb = (lead) => (lead.resume_size ? `${Math.round(lead.resume_size / 1024)} KB, ` : "");
 const withLabels = (lead) => {
   const r = lead.referrer;
   return {
     ...lead,
     plan_label: PLANS[lead.plan] || "Plan not chosen",
-    resume_name: lead.resume_name ? `${lead.resume_name} (attached)` : "",
+    resume_name: lead.resume_name
+      ? `${lead.resume_name} (${resume_kb(lead)}attached${lead.resume_store === "email-only" ? "; too big to keep on the website, SAVE IT FROM THIS EMAIL" : ""})`
+      : "",
     source_label: SOURCE_LABEL[lead.lead_source] || "Organic",
     referrer_label: r ? `${r.name} · code ${r.code} · ${r.phone}` : "",
     referrer_upi: r && lead.lead_source === SOURCE.REFERRAL ? r.upi_phone : "",
     commission_label: lead.commission_inr ? `${inr(lead.commission_inr)}, pay after this client pays` : "",
+    discount_label: lead.discount_inr ? `${inr(lead.discount_inr)} off: client pays ${inr((PLAN_PRICES[lead.plan] || 0) - lead.discount_inr)} instead of ${inr(PLAN_PRICES[lead.plan] || 0)}` : "",
     referral_typed: lead.lead_source === SOURCE.UNVERIFIED ? lead.referral_input : "",
   };
 };
@@ -841,7 +848,7 @@ function buildMime({ from, fromAddr, to, replyTo, subject, text, html, attachmen
     "Content-Transfer-Encoding: base64",
     `Content-Disposition: attachment; filename="${fname}"`,
     "",
-    b64bytes(attachment.bytes),
+    attachment.b64 || (attachment.b64 = b64bytes(attachment.bytes)), // encoded once, reused for every inbox
     `--${mixed}--`,
     "",
   ].join("\r\n");

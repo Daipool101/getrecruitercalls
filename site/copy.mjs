@@ -8,10 +8,6 @@ const [MAKEOVER, DFY] = PLANS;
 const L = !!SITE.paymentsLive;
 
 export const COPY = {
-  // Lead form hint under "Naukri login email or mobile"
-  formLock: L
-    ? "Naukri profiles have no shareable link, so we update yours from inside your account. <b>Don’t type your password here.</b> After payment you’ll get a private page to share it."
-    : "Naukri profiles have no shareable link, so we update yours from inside your account. <b>Never type your password here.</b> We ask for it only on WhatsApp, after you choose a plan.",
   // Note under the pricing cards
   plansNote: L
     ? "Fill the form and pay securely by UPI (Google Pay, PhonePe, Paytm), debit/credit card or net banking. We start within 24 hours. Results depend on your experience, skills and the job market, so no honest service can guarantee a job."
@@ -23,11 +19,11 @@ export const COPY = {
   priceFaqEnd: L ? "You pay securely by UPI, card or net banking right after the form." : "We confirm everything with you on WhatsApp before you pay.",
   // Home + services FAQ: why we need the login
   loginFaq: L
-    ? "<p>Naukri profiles don’t have a shareable public link, so we update yours from inside your account. The form asks only for your Naukri login email or mobile. After you pay, you get a private page to share your password (or tell us you don’t know it and we’ll help on WhatsApp). It is shared only with our two-person team, and we recommend you change it once we’re done.</p>"
-    : "<p>Naukri profiles don’t have a shareable public link. On the form we ask only for your Naukri login email or mobile. <b>We never ask for your password on this website.</b> We ask for it privately on WhatsApp after you choose a plan, and we recommend you change it once we’re done.</p>",
+    ? "<p>Naukri profiles don’t have a shareable public link, so we update yours from inside your account. Our form doesn’t ask for any Naukri details. After you pay, you get a private page to share your Naukri login and password (or tell us you don’t know it and we’ll help on WhatsApp). It is shared only with our two-person team, and we recommend you change it once we’re done.</p>"
+    : "<p>Naukri profiles don’t have a shareable public link. Our form doesn’t ask for any Naukri details. <b>We never ask for your password on this website.</b> We ask for your Naukri login privately on WhatsApp after you choose a plan, and we recommend you change it once we’re done.</p>",
   servicesLoginFaq: L
-    ? "<p>Yes, to update your profile for you. Naukri profiles have no shareable link. The form asks only for your Naukri login email or mobile. After you pay, you get a private page to share your password, shared only with our two-person team. Change it once we’re done if you like.</p>"
-    : "<p>Yes, to update your profile for you. Naukri profiles have no shareable link. The form asks only for your Naukri login email or mobile. <b>We never ask for your password on this website</b>; we ask for it privately on WhatsApp after you choose a plan. Change it once we’re done if you like.</p>",
+    ? "<p>Yes, to update your profile for you. Naukri profiles have no shareable link. Our form doesn’t ask for any Naukri details. After you pay, you get a private page to share your Naukri login and password, shared only with our two-person team. Change it once we’re done if you like.</p>"
+    : "<p>Yes, to update your profile for you. Naukri profiles have no shareable link. Our form doesn’t ask for any Naukri details. <b>We never ask for your password on this website</b>; we ask for your Naukri login privately on WhatsApp after you choose a plan. Change it once we’re done if you like.</p>",
   servicesPriceEnd: L ? "You pay securely online right after the form." : "We confirm everything on WhatsApp before you pay.",
   // Naukri profile optimization page: step 2
   stepTwoTitle: L ? "You pay securely" : "We confirm on WhatsApp",
@@ -53,8 +49,8 @@ export const COPY = {
     : "We use your details only to provide our service. Your Naukri password is <b>never</b> typed on this website. We ask for it privately on WhatsApp after you choose a plan. We never sell your data.",
   // FAQ page (company.mjs)
   collectFaq: L
-    ? "<p>Your name, WhatsApp number, email, your resume (PDF or Word upload), your Naukri login email or mobile, your experience and the role you are targeting. After payment, your Naukri password on a private page (optional: you can tell us you don’t know it).</p>"
-    : "<p>Your name, WhatsApp number, email, your resume (PDF or Word upload) and/or your Naukri login email or mobile, your experience and the role you are targeting. That’s it. No password on the website.</p>",
+    ? "<p>Your name, WhatsApp number, email, your resume (PDF or Word upload), your experience and the role you are targeting. After payment, your Naukri login and password on a private page (optional: you can tell us you don’t know it).</p>"
+    : "<p>Your name, WhatsApp number, email, your resume (PDF or Word upload), your experience and the role you are targeting. That’s it. Your Naukri login is asked later on WhatsApp, never on the website form.</p>",
   passwordFaq: L
     ? "<p>Only after you pay, on a private page, and it is shared only with our two-person team. We use it only to update your profile and apply to jobs you agreed to, delete it when the work is done, and recommend changing your password then.</p>"
     : "<p>We only ask for your password privately on WhatsApp after you choose a plan, use it only to update your profile and apply to jobs you agreed to, and never store it on this website. We recommend changing your password once the work is done.</p>",

@@ -200,6 +200,81 @@ const oldPartnerAgain = await (await fetch(BASE + "/api/referrer", { method: "PO
   body: JSON.stringify({ name: "Oldname Partner", phone: legacyPhone, upi_phone: legacyPhone, email: "old@example.com", upi_same: "on" }) })).json();
 ok(oldPartnerAgain.ok && oldPartnerAgain.existing && oldPartnerAgain.code === LEG, "an existing partner signing up again keeps their old code (not replaced)");
 
+// ---------- 7c. Referral discount: ₹200 Profile Makeover / ₹300 Done-For-You (owner's decision 6 Dec 2026) ----------
+console.log("Referral discount");
+{
+  const td = Date.now() - 1000;
+  const zohoAmount = (p) => JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${p.checkout.split("/hostedcheckout/")[1]}'`)[0].body).amount;
+  const dbLead = (id) => sqlLocal(`SELECT discount_inr, commission_inr, commission_status, paid_amount, lead_source FROM leads WHERE id = ${id}`)[0];
+
+  const look = await (await get(`/api/ref?code=${pr.code.toLowerCase()}`)).json();
+  ok(look.ok && look.discount && look.discount.makeover === 200 && look.discount["done-for-you"] === 300, "code lookup tells the form the discount (₹200 / ₹300)");
+
+  const m = await newLead({ name: "Discount Makeover", referral: pr.code, plan: "makeover", email: "disc.makeover@example.com" });
+  ok(m.source === "referral" && m.discount === 200, "Profile Makeover with a valid code: ₹200 discount");
+  ok(m.pay && m.pay.amount === 5799 && m.pay.list_price === 5999 && m.pay.discount === 200, "hand-off screen gets ₹5,799 (was ₹5,999, ₹200 off)");
+  const pm = await payThrough(m.pay_url, "success");
+  ok(zohoAmount(pm) === 5799, "Zoho is asked to charge ₹5,799");
+  ok(pm.final.includes("/welcome/"), "₹5,799 payment succeeds (amount check accepts the discounted price)");
+  let d = dbLead(m.id);
+  ok(d.discount_inr === 200 && d.paid_amount === 5799, "database: discount ₹200, paid ₹5,799");
+  ok(d.commission_status === "earned" && d.commission_inr === 1200, `partner commission is 20% of FULL price: ₹1,200 (got ₹${d.commission_inr})`);
+
+  const f = await newLead({ name: "Discount Dfy", referral: pr.code, plan: "done-for-you", email: "disc.dfy@example.com" });
+  ok(f.discount === 300 && f.pay.amount === 8699 && f.pay.list_price === 8999, "Done-For-You with a valid code: ₹300 off → ₹8,699");
+  const pf = await payThrough(f.pay_url, "success");
+  d = dbLead(f.id);
+  ok(zohoAmount(pf) === 8699 && d.paid_amount === 8699 && d.commission_inr === 1800, "Zoho charges ₹8,699; commission ₹1,800 (20% of ₹8,999)");
+
+  const byName = await newLead({ name: "Discount Byname", referral: "Paypartner Tester", plan: "makeover", email: "disc.name@example.com" });
+  ok(byName.source === "referral" && byName.discount === 200 && byName.pay.amount === 5799, "partner's full name typed instead of the code: discount still applies");
+
+  const wrong = await newLead({ name: "Discount Wrong", referral: "ZZZ999", plan: "makeover", email: "disc.wrong@example.com" });
+  ok(wrong.source !== "referral" && !wrong.discount && wrong.pay.amount === 5999, "unknown code: no discount, ₹5,999");
+
+  const self = await newLead({ name: "Paypartner Tester", phone: partnerPhone, referral: pr.code, plan: "makeover", email: "partner.self@example.com" });
+  ok(self.source === "self-referral" && !self.discount && self.pay.amount === 5999, "partner using their own code: no discount");
+
+  const none = await newLead({ name: "Discount None", plan: "done-for-you", email: "disc.none@example.com" });
+  ok(!none.discount && none.pay.amount === 8999 && none.pay.discount === 0, "no code: full price ₹8,999");
+
+  const hack = await newLead({ name: "Discount Hacker", plan: "makeover", email: "disc.hack@example.com", discount: "5000", discount_inr: "5000", amount: "1", pay_amount: "1" });
+  const ph = await payThrough(hack.pay_url, "success");
+  ok(!hack.discount && zohoAmount(ph) === 5999 && dbLead(hack.id).discount_inr === 0, "made-up discount/amount fields in the form are ignored: ₹5,999 charged");
+
+  const tamper = await newLead({ name: "Discount Tamper", referral: pr.code, plan: "makeover", email: "disc.tamper@example.com" });
+  sqlLocal(`UPDATE leads SET discount_inr = 5000 WHERE id = ${tamper.id}`);
+  const pt = await payThrough(tamper.pay_url, "success");
+  ok(zohoAmount(pt) === 5799, "even a wrong number stored in the database can only give the fixed ₹200 (charged ₹5,799)");
+
+  const old = await newLead({ name: "Discount Oldlead", referral: pr.code, plan: "makeover", email: "disc.old@example.com" });
+  sqlLocal(`UPDATE leads SET discount_inr = 0 WHERE id = ${old.id}`); // a referral lead saved before discounts existed
+  const po = await payThrough(old.pay_url, "success");
+  ok(zohoAmount(po) === 5999, "referral leads from before the discount keep the price they were told (₹5,999)");
+
+  const P = phone();
+  const first = await newLead({ name: "Discount Double", phone: P, referral: pr.code, plan: "makeover", email: "disc.double@example.com" });
+  const again = await newLead({ name: "Discount Double", phone: P, referral: pr.code, plan: "makeover", email: "disc.double@example.com" });
+  ok(again.id === first.id && again.discount === 200 && again.pay.amount === 5799, "double tap: same lead, same discounted price");
+
+  const retry = await newLead({ name: "Discount Retry", referral: pr.code, plan: "makeover", email: "disc.retry@example.com" });
+  await payThrough(retry.pay_url, "failed");
+  const pr2 = await payThrough(retry.pay_url, "success");
+  ok(zohoAmount(pr2) === 5799 && pr2.final.includes("/welcome/"), "failed payment then retry: still ₹5,799, then paid");
+
+  const adminRow = await clientById(m.id);
+  ok(adminRow && adminRow.discount_inr === 200 && adminRow.paid_amount === 5799, "admin list shows paid ₹5,799 with ₹200 referral discount");
+
+  await new Promise((r) => setTimeout(r, 1500));
+  const ms = emailsSince(td);
+  const leadMail = ms.find((x) => !x.subject.startsWith("Re:") && x.subject.includes("New lead: Discount Makeover"));
+  ok(leadMail && /₹200 off: client pays ₹5,799 instead of ₹5,999/.test(leadMail.raw), "lead email shows: ₹200 off, client pays ₹5,799");
+  const paidMail = ms.find((x) => x.raw.includes("PAID ₹5,799") && x.raw.includes("Discount Makeover"));
+  ok(paidMail && /₹200 referral discount \(full price ₹5,999\)/.test(paidMail.raw), "PAID email shows ₹5,799 and the ₹200 referral discount");
+  const noneMail = ms.find((x) => !x.subject.startsWith("Re:") && x.subject.includes("New lead: Discount None"));
+  ok(noneMail && !/Referral discount/.test(noneMail.raw), "no-code lead email has no discount line");
+}
+
 // ---------- 8. Welcome page ----------
 console.log("Secure welcome page");
 const W = loc(await get(a.pay_url)); // a paid lead's pay link opens its welcome page
@@ -310,6 +385,37 @@ if (R2_ON) {
   ok(mv.ok && mv.moved === 0 && sqlLocal(`SELECT length(data) AS n FROM resumes WHERE lead_id = ${f.id} ORDER BY id DESC LIMIT 1`)[0].n === LEGACY.length, "no R2: nothing is moved or deleted");
 }
 ok((await get("/api/admin/resume?lead=999999999")).status === 404, "no resume → 404");
+
+// ---------- 11c. Resume size: up to 5 MB (owner's option B) ----------
+console.log("Resume size");
+{
+  const tr = Date.now() - 1000;
+  const pdfOf = (bytes) => { const head = new TextEncoder().encode("%PDF-1.4\n"), tail = new TextEncoder().encode("\n%%EOF"); const a = new Uint8Array(bytes); a.set(head); a.fill(32, head.length, bytes - tail.length); a.set(tail, bytes - tail.length); return a; };
+  const send = async (bytes, name) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ name, phone: phone(), email: "size.test@example.com", experience: "1-3 yrs", plan: "makeover", target_role: "Analyst" })) fd.append(k, v);
+    fd.append("resume", new Blob([pdfOf(bytes)], { type: "application/pdf" }), "big-cv.pdf");
+    const r = await fetch(BASE + "/api/lead", { method: "POST", headers: { Accept: "application/json", Origin: ORIGIN }, body: fd });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const small = await send(1_000_000, "Size Onemb");
+  const stored = sqlLocal(`SELECT size FROM resumes WHERE lead_id = ${small.id}`);
+  ok(small.ok && stored.length === 1, "1 MB resume: accepted and saved on the website (as before)");
+  const mid = await send(3 * 1024 * 1024, "Size Threemb");
+  const midR2 = sqlLocal(`SELECT r2_key FROM resumes WHERE lead_id = ${mid.id}`);
+  ok(mid.ok && mid.pay_url, "3 MB resume: accepted, customer goes on to payment");
+  ok(midR2.length === 0 || midR2[0].r2_key, "3 MB resume without R2 is not forced into the database (no 2 MB row error)");
+  const max = await send(5 * 1024 * 1024 - 2000, "Size Fivemb");
+  ok(max.ok, "just under 5 MB: accepted");
+  const over = await send(5 * 1024 * 1024 + 50_000, "Size Toobig");
+  ok(!over.ok && (over.status === 413 || over.status === 422) && /5 MB/.test(over.error || ""), `over 5 MB: refused with a clear message (${over.status})`);
+  await new Promise((r) => setTimeout(r, 2500));
+  const sm = emailsSince(tr);
+  const midMail = sm.filter((x) => x.subject.includes("New lead: Size Threemb"));
+  ok(midMail.length >= 1 && midMail.every((x) => /filename="big-cv\.pdf"/.test(x.raw) && /SAVE IT FROM THIS EMAIL/.test(x.raw)), `3 MB lead email reaches every inbox with the resume attached + "save it" note (${midMail.length})`);
+  const smallMail = sm.find((x) => x.subject.includes("New lead: Size Onemb"));
+  ok(smallMail && /filename="big-cv\.pdf"/.test(smallMail.raw) && !/SAVE IT FROM THIS EMAIL/.test(smallMail.raw), "1 MB lead email: resume attached, no warning");
+}
 
 // ---------- 12. Misc ----------
 console.log("Misc");

@@ -7,7 +7,7 @@ Key facts:
 - After the form is submitted, the team confirms the plan on WhatsApp within 24 hours; work starts after payment.
 - Naukri profile optimization covers: resume headline, key skills, profile summary, employment details, projects, desired career profile, keyword research for role and city.
 - Who it is for: freshers and experienced professionals across India, IT and non-IT roles, people on notice period, after layoffs, career switchers and those with career gaps.
-- How it works: candidate uploads resume and shares Naukri login email/mobile on the website -> chooses a plan -> WhatsApp confirmation and payment -> optimization (and applications on Done-For-You) -> recruiter calls typically start within about a week (not guaranteed).
+- How it works: candidate uploads resume, adds target role and chooses a plan on the website -> WhatsApp confirmation and payment -> optimization (and applications on Done-For-You) -> recruiter calls typically start within about a week (not guaranteed).
 - Passwords are never collected on the website; Naukri account access is arranged privately on WhatsApp after a plan is chosen. No fake experience is added.
 - Refer & Earn: anyone can join at https://getshortlisted.in/refer/ and earn 20% (₹1,200 or ₹1,800) when a friend they refer buys a plan, paid to Google Pay / UPI.
 - Contact: WhatsApp (button on the site), contact@getshortlisted.in, or the form at https://getshortlisted.in/contact/

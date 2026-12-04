@@ -117,7 +117,7 @@ const body = `
       <h2>From ignored to shortlisted in 3 steps</h2>
     </div>
     <ol class="steps steps-3">
-      <li><span class="step-icon">${ICON.doc}</span><h3>Share your profile</h3><p>Upload your resume, add your Naukri login email and pick a plan.</p></li>
+      <li><span class="step-icon">${ICON.doc}</span><h3>Share your profile</h3><p>Upload your resume, add your target role and pick a plan.</p></li>
       <li><span class="step-icon">${ICON.key}</span><h3>We fix it, or we run it</h3><p>New headline, keywords, summary and ATS resume. On ${DFY.name}, we apply to relevant jobs for you for 1 month.</p></li>
       <li><span class="step-icon">${ICON.phone}</span><h3>Recruiters call you</h3><p>Your profile shows up in recruiter searches. You just pick up the phone.</p></li>
     </ol>

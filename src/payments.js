@@ -24,7 +24,7 @@
  *   Worker stores it (encrypted) in D1. ZOHO_REFRESH_TOKEN secret is used instead if it is set.
  *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
  */
-import { PLAN_PRICES } from "./referral.js";
+import { PLAN_PRICES, discountFor, commissionFor } from "./referral.js";
 import { readResume, migrateResumes } from "./resumes.js";
 
 export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
@@ -191,9 +191,9 @@ export function createPayments(deps) {
   const isTestLead = (env, lead) => !!lead && testEmails(env).includes(String(lead.email || "").toLowerCase());
   // TEST_AMOUNT_INR: a number (default ₹1; max ₹100 live, ₹1,000 in sandbox so Zoho's "₹501-1,000 UPI fails" test
   // amounts can be used), or "plan" in sandbox = the real plan price (fake money, realistic amounts).
-  const testAmount = (env, plan) => {
+  const testAmount = (env, plan, discount = 0) => {
     const sandbox = mode(env) === "sandbox";
-    if (sandbox && String(env.TEST_AMOUNT_INR || "").toLowerCase() === "plan") return PLAN_PRICES[plan];
+    if (sandbox && String(env.TEST_AMOUNT_INR || "").toLowerCase() === "plan") return PLAN_PRICES[plan] - discount;
     const n = Math.round(Number(env.TEST_AMOUNT_INR));
     return n >= 1 && n <= (sandbox ? 1000 : 100) ? n : 1;
   };
@@ -214,10 +214,17 @@ export function createPayments(deps) {
   const shownMethods = (env) => restrictedMethods(env) || ["upi", "card", "net_banking"];
 
   /** Can this lead pay right now, and how much? null = no checkout for this lead. */
+  // Friend's referral discount for a saved lead. Decided ONLY from what the server stored when the lead came in
+  // (verified referral + plan), never from anything the browser sends at payment time.
+  // Only the fixed per-plan amount (discountFor), never an arbitrary stored number.
+  const leadDiscount = (lead) => (lead && lead.lead_source === "referral" && Number(lead.discount_inr) > 0 ? discountFor(PLAN_PRICES[lead.plan] ? lead.plan : "makeover") : 0);
   function checkoutFor(env, url, lead) {
     const m = payMode(env, url);
     if (m === "live") return { amount: null, test: false };
-    if (m === "test" && isTestLead(env, lead)) return { amount: testAmount(env, PLAN_PRICES[lead.plan] ? lead.plan : "makeover"), test: true };
+    if (m === "test" && isTestLead(env, lead)) {
+      const plan = PLAN_PRICES[lead.plan] ? lead.plan : "makeover";
+      return { amount: testAmount(env, plan, leadDiscount(lead)), test: true };
+    }
     return null;
   }
 
@@ -347,11 +354,12 @@ export function createPayments(deps) {
   }
 
   /** What the hand-off screen shows before Zoho: amount + methods (null when there's no checkout). */
-  function quoteFor(env, url, email, planId) {
+  function quoteFor(env, url, email, planId, discountInr = 0) {
     const plan = PLAN_PRICES[planId] ? planId : "makeover";
-    const co = checkoutFor(env, url, { email, plan });
+    const discount = Number(discountInr) > 0 ? discountFor(plan) : 0; // only the fixed per-plan discount, never a free amount
+    const co = checkoutFor(env, url, { email, plan, lead_source: discount ? "referral" : "organic", discount_inr: discount });
     if (!co) return null;
-    return { amount: co.test ? testAmount(env, plan) : PLAN_PRICES[plan], methods: shownMethods(env), test: co.test };
+    return { amount: co.test ? co.amount : PLAN_PRICES[plan] - discount, list_price: PLAN_PRICES[plan], discount, methods: shownMethods(env), test: co.test };
   }
 
   /* ---------- GET /api/pay ---------- */
@@ -367,7 +375,8 @@ export function createPayments(deps) {
     const co = checkoutFor(env, url, lead);
     if (!co) return redirect("/contact/"); // test mode: only test emails can pay
     const plan = PLAN_PRICES[lead.plan] ? lead.plan : "makeover";
-    const amount = co.test ? co.amount : PLAN_PRICES[plan];
+    const discount = leadDiscount(lead);
+    const amount = co.test ? co.amount : PLAN_PRICES[plan] - discount;
     const payMode_ = (zoho(env, url).mock ? "mock" : mode(env)) + (co.test ? "-test" : "");
 
     const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE lead_id = ?1 AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')").bind(lead.id).first();
@@ -455,8 +464,9 @@ export function createPayments(deps) {
     ]);
     if (!(l.meta && l.meta.changes)) return; // already marked paid (return URL + webhook both arrive): do nothing twice
     // Referral: commission becomes payable now, at 20% of the plan actually paid (never for ₹1 test payments).
-    if (!String(row.mode).endsWith("-test")) await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = CAST(ROUND(?2 * 0.2) AS INTEGER)
-                          WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, row.amount_inr).run();
+    // Owner's decision (6 Dec 2026): 20% of the FULL plan price, even when the friend got a referral discount.
+    if (!String(row.mode).endsWith("-test")) await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = ?2
+                          WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, commissionFor(row.plan)).run();
     const lead = await env.DB.prepare("SELECT * FROM leads WHERE id = ?1").bind(row.lead_id).first();
     ctx.waitUntil(emailPaid(env, url, lead, row, paymentId));
   }
@@ -466,10 +476,12 @@ export function createPayments(deps) {
       if (!(env.SEND_EMAIL && env.NOTIFY_FROM)) return;
       const amount = `₹${row.amount_inr.toLocaleString("en-IN")}`;
       const ref = lead.referral_code ? `${lead.referral_code} (commission ₹${Number(lead.commission_inr || 0).toLocaleString("en-IN")} now payable)` : "None";
-      const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Email", lead.email], ["Plan", PLAN_NAMES[row.plan]], ["Amount", amount],
+      const disc = Number(lead.discount_inr) || 0;
+      const discText = disc ? `₹${disc.toLocaleString("en-IN")} referral discount (full price ₹${PLAN_PRICES[row.plan].toLocaleString("en-IN")})` : "";
+      const rows = [["Name", lead.name], ["Phone / WhatsApp", lead.phone], ["Email", lead.email], ["Plan", PLAN_NAMES[row.plan]], ["Amount", amount], ["Discount", discText],
         ["Zoho payment ID", paymentId || "-"], ["Referral", ref], ["Lead ID", String(lead.id)], ["Mode", row.mode]];
       const label = `${row.mode === "live" ? "" : "[TEST] "}💰 PAID ${amount}`;
-      const text = `${label}: ${lead.name}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThe customer is now asked for their Naukri login. You'll get it in this same conversation.\n`;
+      const text = `${label}: ${lead.name}\n\n${rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThe customer is now asked for their Naukri login. You'll get it in this same conversation.\n`;
       const html = cardHtml({
         kicker: label,
         title: `${amount} paid by ${lead.name}`,
@@ -633,7 +645,7 @@ export function createPayments(deps) {
     const path = url.pathname.replace(/^\/api\/admin/, "");
     if (path === "/clients" && request.method === "GET") {
       const rows = await env.DB.prepare(`SELECT l.id, l.created_at, l.name, l.phone, l.email, l.plan, l.paid_at, l.paid_amount, l.payment_id, l.referral_code,
-          l.commission_inr, l.commission_status, l.target_role, l.experience, l.resume_name, l.welcome_at,
+          l.commission_inr, l.commission_status, l.discount_inr, l.target_role, l.experience, l.resume_name, l.welcome_at,
           a.login, a.details, a.work_done_at, a.delete_after, a.deleted_at, (a.secret_enc IS NOT NULL) AS has_password
         FROM leads l LEFT JOIN naukri_access a ON a.lead_id = l.id WHERE l.paid_at IS NOT NULL ORDER BY l.paid_at DESC LIMIT 200`).all();
       return json({ ok: true, admin: who, mode: mode(env), clients: rows.results || [] });

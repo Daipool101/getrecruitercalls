@@ -30,7 +30,11 @@ export function toBytes(v) {
   return EMPTY;
 }
 
-/** Saves a checked resume ({ name, mime, size, bytes }) for a lead. Returns "r2" or "d1". */
+// A D1 row holds at most 2 MB. Bigger resumes (up to 5 MB, owner's option B, 6 Dec 2026) are kept in R2 when it is on;
+// without R2 they are NOT stored on the website: they reach the owners only as the lead email attachment.
+export const D1_MAX_BYTES = 1_900_000;
+
+/** Saves a checked resume ({ name, mime, size, bytes }) for a lead. Returns "r2", "d1" or "email-only". */
 export async function storeResume(env, leadId, resume) {
   await ensureColumn(env);
   if (env.RESUMES) {
@@ -47,6 +51,7 @@ export async function storeResume(env, leadId, resume) {
       console.error("R2 upload failed, keeping the resume in D1", err && err.message);
     }
   }
+  if (resume.size > D1_MAX_BYTES) return "email-only";
   await env.DB.prepare("INSERT INTO resumes (lead_id, filename, mime, size, data) VALUES (?1, ?2, ?3, ?4, ?5)")
     .bind(leadId, resume.name, resume.mime, resume.size, resume.bytes).run();
   return "d1";
