@@ -27,6 +27,14 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - Admin API checks the Cloudflare Access JWT (signature, audience, issuer, expiry) AND an email allow-list.
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
+## Sandbox results (5 Dec 2026): ALL PASSED
+Card success (₹5,999), card failure ("Failure") + retry, net banking success/failure, UPI success (₹100) and failure (₹600),
+close tab after paying (webhook confirmed), abandon + pay later from the lead email link, "I don't know my password",
+already-paid customer never charged twice, PAID + Naukri-login emails in the lead's Gmail thread, Zoho receipt to customer.
+Fix found during testing: phone_country_code must be "IN" (not "+91").
+Next: when Zoho approves LIVE → live Signing key + live webhook (+ key) → Claude sets ZOHO_ENV live → Nishit opens the
+connect link again → TEST_AMOUNT_INR=1 real GPay/UPI test → Claude switches PAYMENTS_ENABLED "1" + paymentsLive wording.
+
 ## Current path (3 Dec 2026): SANDBOX first (self-serve toggle in the Zoho dashboard), then live
 - `ZOHO_ENV: "sandbox"`, `PAYMENTS_ENABLED: "test"` (already set; does nothing until the keys + APP_SECRET exist).
 - Sandbox keys come from paymentssandbox.zoho.in (Sandbox mode ON). `TEST_AMOUNT_INR`: `plan` = real prices in fake money,
