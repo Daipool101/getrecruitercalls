@@ -284,7 +284,7 @@ export function createPayments(deps) {
     let res = await call(await accessToken(env, url));
     if (res.status === 401) res = await call(await accessToken(env, url, true));
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Zoho ${method} ${path} → ${res.status} ${data.message || data.code || ""}`.trim());
+    if (!res.ok) throw new Error(`Zoho ${method} ${path} → ${res.status} code=${data.code ?? "-"} ${data.message || ""}`.trim());
     return data;
   }
 
@@ -343,7 +343,7 @@ export function createPayments(deps) {
               success_url: back, failure_url: back,
               description: `${PLAN_NAMES[plan]} for ${String(lead.name).slice(0, 60)}`,
               name: String(lead.name).slice(0, 80), email: lead.email,
-              ...(phone.length === 10 ? { phone, phone_country_code: "+91" } : {}),
+              ...(phone.length === 10 ? { phone, phone_country_code: "IN" } : {}), // ISO code, per Zoho's example
               udf1: String(lead.id),
             },
           },
@@ -635,6 +635,56 @@ export function createPayments(deps) {
     return page("Zoho connected ✅", `Payments are connected in <b>${esc(mode(env))}</b> mode. You can close this page.`);
   }
 
+  /* ---------- Connection check: /api/zoho/diag?key=<SETUP_KEY> ----------
+   * Shows which settings exist (never their values), whether the Zoho token works, and Zoho's exact answer to a
+   * ₹1 "create payment session" on both possible API hosts, plus whether each hosted-checkout address opens.
+   * Creates at most two throw-away sessions that expire unpaid in 15 minutes. */
+  async function handleDiag(url, env) {
+    const key = url.searchParams.get("key") || "";
+    if (!(env.SETUP_KEY && String(env.SETUP_KEY).length >= 16 && safeEqual(key, env.SETUP_KEY))) return json({ ok: false, error: "Not allowed." }, 403);
+    const z = zoho(env, url);
+    const out = {
+      checked_at: new Date().toISOString(),
+      zoho_env: mode(env), payments: payMode(env, url),
+      settings_present: {
+        APP_SECRET: !!env.APP_SECRET, ZOHO_ACCOUNT_ID: !!env.ZOHO_ACCOUNT_ID, ZOHO_CLIENT_ID: !!env.ZOHO_CLIENT_ID,
+        ZOHO_CLIENT_SECRET: !!env.ZOHO_CLIENT_SECRET, ZOHO_SIGNING_KEY: !!env.ZOHO_SIGNING_KEY, ZOHO_WEBHOOK_KEY: !!env.ZOHO_WEBHOOK_KEY,
+        TEST_EMAILS_count: testEmails(env).length, TEST_AMOUNT_INR: env.TEST_AMOUNT_INR || "(not set: ₹1)",
+        account_id_digits: String(env.ZOHO_ACCOUNT_ID || "").replace(/\D/g, "").length,
+      },
+    };
+    await ensurePaySchema(env);
+    let token = "";
+    try { out.refresh_token_saved = !!(await refreshToken(env)); } catch (e) { out.refresh_token_saved = `error: ${e.message}`; }
+    try { token = await accessToken(env, url, true); out.access_token = "ok"; } catch (e) { out.access_token = `FAILED: ${e.message}`; }
+    const back = `${siteUrl(env, url)}/api/pay/return`;
+    const hosts = z.mock ? [z.api] : [...new Set([z.api, mode(env) === "live" ? "https://paymentssandbox.zoho.in/api/v1" : "https://payments.zoho.in/api/v1"])];
+    out.create_session = [];
+    if (token) for (const base of hosts) {
+      const r = { api_base: base };
+      try {
+        const res = await fetch(`${base}/paymentsessions?account_id=${encodeURIComponent(z.accountId)}`, {
+          method: "POST",
+          headers: { Authorization: `Zoho-oauthtoken ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: 1, currency: "INR", description: "GetShortlisted connection check", reference_number: `CHECK-${Date.now()}`, expires_in: 300,
+            configurations: { hosted_checkout_parameters: { success_url: back, failure_url: back, description: "Connection check", name: "Connection check", email: "check@example.com" } } }),
+        });
+        const text = await res.text();
+        let data = {}; try { data = JSON.parse(text); } catch {}
+        const s = data.payments_session || data.payment_session || {};
+        Object.assign(r, { http_status: res.status, zoho_code: data.code ?? null, zoho_message: data.message || (text && !data.code ? text.slice(0, 200) : null), got_session_id: !!(s.payments_session_id || s.payment_session_id), got_access_key: !!s.access_key });
+        if (s.access_key) {
+          for (const host of ["https://paymentssandbox.zoho.in", "https://payments.zoho.in"]) {
+            try { const c = await fetch(`${host}/hostedcheckout/${encodeURIComponent(s.access_key)}`, { redirect: "manual" }); r[`checkout_${host.replace("https://", "")}`] = c.status; } catch (e) { r[`checkout_${host.replace("https://", "")}`] = `error: ${e.message}`; }
+          }
+        }
+      } catch (e) { r.error = e.message; }
+      out.create_session.push(r);
+    }
+    out.current_checkout_base = z.checkout;
+    return new Response(JSON.stringify(out, null, 2), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+
   /* ---------- Fake Zoho for local tests (ZOHO_MOCK=1 on localhost only) ---------- */
 
   async function handleMock(request, env, url) {
@@ -700,6 +750,7 @@ export function createPayments(deps) {
     if (p === "/api/zoho/webhook" && request.method === "POST") return handleWebhook(request, env, ctx, url);
     if (p === "/api/zoho/connect") return handleConnect(request, env, url);
     if (p === "/api/zoho/callback") return handleCallback(url, env);
+    if (p === "/api/zoho/diag") return handleDiag(url, env);
     if (p === "/api/welcome") return handleWelcome(request, env, ctx, url);
     if (p.startsWith("/api/admin/")) return handleAdmin(request, env, ctx, url);
     if (p.startsWith("/api/__zoho_mock")) return handleMock(request, env, url);
