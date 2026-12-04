@@ -134,4 +134,30 @@ Sitemap: ${SITE.url}/sitemap.xml
   "utf8"
 );
 
+// Content-Security-Policy without 'unsafe-inline' for scripts (VAPT Dec 2026): every inline <script> we write ourselves
+// is allowed by its SHA-256 hash, plus the font loader's onload handler ('unsafe-hashes'). Any script an attacker
+// managed to inject would have a different hash, so the browser refuses to run it.
+{
+  const hashes = new Set();
+  const handlers = new Set();
+  const walkHtml = async (dir) => {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await walkHtml(p);
+      else if (e.name.endsWith(".html")) {
+        const html = await readFile(p, "utf8");
+        for (const m of html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>([\s\S]*?)<\/script>/g)) hashes.add(createHash("sha256").update(m[1], "utf8").digest("base64"));
+        for (const m of html.matchAll(/\son(?:load|error|click)="([^"]*)"/g)) handlers.add(createHash("sha256").update(m[1].replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&"), "utf8").digest("base64"));
+      }
+    }
+  };
+  await walkHtml(out);
+  const allow = [...[...hashes].sort(), ...[...handlers].sort()].map((h) => `'sha256-${h}'`).join(" ");
+  const headersPath = join(out, "_headers");
+  const headers = await readFile(headersPath, "utf8");
+  if (!/script-src 'self' 'unsafe-inline'/.test(headers)) throw new Error("_headers: script-src pattern not found");
+  await writeFile(headersPath, headers.replace("script-src 'self' 'unsafe-inline'", `script-src 'self'${handlers.size ? " 'unsafe-hashes'" : ""} ${allow}`), "utf8");
+  console.log(`CSP: ${hashes.size} inline script hash(es), ${handlers.size} handler hash(es)`);
+}
+
 console.log(`Built ${pages.length} pages -> public/ (sitemap: ${pages.filter((p) => !p.noindex && !p.file).length} URLs)`);

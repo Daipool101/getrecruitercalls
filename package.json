@@ -15,6 +15,7 @@
     "test:unit": "node --test tests/unit.mjs",
     "test:payments": "node tests/payments.mjs",
     "test:payments:testmode": "node tests/payments-testmode.mjs",
+    "test:security": "node tests/security.mjs",
     "indexnow": "node tools/indexnow.mjs",
     "loadtest": "node tests/load.mjs"
   },

@@ -106,4 +106,6 @@ net banking "Success Test Bank" / "Failure Test Bank", UPI ≤ ₹500 succeeds, 
   amount tampering, forged return URL, bad webhook signatures, idempotency, referral commission, welcome page,
   encryption at rest, admin reveal/log/complete, emails (paid once per inbox, password never emailed), cleanup cron.
   Needs `npm run dev` (with `--test-scheduled`) and a cleared local DB.
-- `npm test`: whole site (78 checks).
+- `npm test`: whole site (85 checks).
+- `npm run test:security`: VAPT attack checks (34): lead hijack, partner lookup, admin forgery, oversized bodies, forged
+  payments, injection, locked endpoints, CSP + security.txt. Run on a cleared local DB.

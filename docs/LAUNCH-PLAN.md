@@ -174,6 +174,9 @@ Real suggestions Google shows — this is how our audience types:
 - ⏸ **Bing (30 Nov):** after Google Business Profile is verified → Bing Places for Business → "Import from Google Business Profile". In Bing Webmaster: check the 2 Site Explorer warnings, run Site Scan, read Recommendations. Authority work (backlinks, social profiles) is what moves Bing rankings now. IndexNow now sends only changed pages; sitemap lastmod comes from content hashes (site/lastmod.json, build locally before pushing).
 - ⏸ **Google Analytics setup (owner parked, 29 Nov):** (1) after the first real or test lead: Admin → Events → Recent events → star `generate_lead` (do NOT use "Create event"). (2) Admin → Data display → Custom definitions → event-scoped dimensions `referral_code`, `lead_source`, `plan`. Referral visits (?ref=CODE) arrive as source `refer_earn`, medium `referral`, campaign = code. GA loads only on getshortlisted.in.
 - ⏸ **Resume checker** — maybe later, no AI.
+- ☑ **Security test (VAPT, 5 Dec 2026):** done, fixes live, `npm run test:security` keeps them tested. ⏸ Owner dashboard steps
+  from the report (shared in chat, not stored here): Cloudflare security settings, bot check, DMARC, setup key after go-live,
+  GitHub repo private, Cloudflare Access for /admin/.
 
 **Current focus (owner, 24 Nov): SEO + GEO + AI search — page 1 on Google, Bing and AI answers.** Working plan: **docs/SEO-GEO-ROADMAP.md** (P0 done 24 Nov: www→root and http→https redirects).
 

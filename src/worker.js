@@ -187,20 +187,23 @@ async function handleLead(request, env, ctx) {
   const phoneLocal = localMobile(lead.phone);
   const ipLimit = Number(env.LEADS_PER_IP_PER_HOUR) || LEADS_PER_IP_PER_HOUR;
 
-  // One round-trip: duplicate check (same mobile, last 10 min) + abuse ceiling per IP (last hour).
+  // One round-trip: duplicate check (last 10 min) + abuse ceiling per IP (last hour).
+  // A duplicate must match mobile AND email AND network: knowing someone's mobile number alone must never hand out
+  // their lead's payment link (which leads to their private Naukri page once they've paid). VAPT Dec 2026.
   try {
     const [dup, ipRow] = await env.DB.batch([
       env.DB.prepare(
-        `SELECT id, lead_source FROM leads WHERE phone_local = ?1
+        `SELECT * FROM leads WHERE phone_local = ?1 AND email = ?2 AND ip_hash = ?3
            AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${DUPLICATE_WINDOW_MIN} minutes') ORDER BY id DESC LIMIT 1`
-      ).bind(phoneLocal),
+      ).bind(phoneLocal, lead.email, ipHash),
       env.DB.prepare(
         "SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ?1 AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')"
       ).bind(ipHash),
     ]);
     const existing = dup && dup.results && dup.results[0];
     if (existing) {
-      const payUrl = await payments.payLinkFor(env, new URL(request.url), existing.id, lead.email);
+      // Already paid: no payment link again (the private page link was shown right after payment).
+      const payUrl = existing.paid_at ? null : await payments.payLinkFor(env, new URL(request.url), existing.id, lead.email);
       const quote = payUrl ? payments.quoteFor(env, new URL(request.url), lead.email, lead.plan) : null;
       return reply(200, { ok: true, id: existing.id, source: existing.lead_source || "organic", duplicate: true, ...(payUrl ? { pay_url: payUrl, pay: quote } : {}) });
     }
@@ -340,9 +343,13 @@ async function handleReferrer(request, env, ctx) {
   // Already a partner with this mobile → give the same code back (also works as "forgot my code").
   const existing = await env.DB.prepare("SELECT id, code, name, email FROM referrers WHERE phone = ?1").bind(p.phone).first();
   if (existing) {
-    // Stats only when the email matches too (a phone number alone shouldn't reveal someone's earnings).
-    const stats = String(existing.email).toLowerCase() === p.email ? await partnerStats(env, existing.id) : null;
-    return reply(200, { ok: true, existing: true, code: existing.code, name: existing.name, link: shareLink(env, existing.code), ...(stats ? { stats } : {}) });
+    // Code, name and stats only when the email matches too: a mobile number alone must not reveal who a partner is
+    // or their code (VAPT Dec 2026).
+    if (String(existing.email).toLowerCase() !== p.email) {
+      return reply(409, { ok: false, error: "This mobile number is already a partner. Enter the same email you joined with to see your code, or WhatsApp us." });
+    }
+    const stats = await partnerStats(env, existing.id);
+    return reply(200, { ok: true, existing: true, code: existing.code, name: existing.name, link: shareLink(env, existing.code), stats });
   }
 
   const ipHash = await sha256(`${ip}|getrecruitercalls`);
@@ -370,8 +377,9 @@ async function handleReferrer(request, env, ctx) {
       const msg = String(err && err.message || err);
       if (!/UNIQUE/i.test(msg)) { console.error("partner insert failed", err); break; }
       if (/phone/i.test(msg)) { // same phone registered a moment ago
-        const again = await env.DB.prepare("SELECT code, name FROM referrers WHERE phone = ?1").bind(p.phone).first();
-        if (again) return reply(200, { ok: true, existing: true, code: again.code, name: again.name, link: shareLink(env, again.code) });
+        const again = await env.DB.prepare("SELECT code, name, email FROM referrers WHERE phone = ?1").bind(p.phone).first();
+        if (again && String(again.email).toLowerCase() !== p.email) return reply(409, { ok: false, error: "This mobile number is already a partner. Enter the same email you joined with to see your code, or WhatsApp us." });
+        if (again) return reply(200,{ ok: true, existing: true, code: again.code, name: again.name, link: shareLink(env, again.code) });
       }
     }
   }
@@ -427,6 +435,7 @@ async function handlePartnerStats(request, env) {
     try { host = new URL(origin).host; } catch {}
     if (host !== new URL(request.url).host) return json({ ok: false, error: "Invalid origin." }, 403);
   }
+  if (Number(request.headers.get("Content-Length") || 0) > 20_000) return json({ ok: false, error: "Request too large." }, 413);
   let data;
   try {
     ({ data } = await readBody(request));

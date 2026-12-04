@@ -160,9 +160,9 @@ if (!READONLY) {
   ok(r.status === 200 && j.ok && NEW_CODE.test(CODE) && !j.existing && j.link.endsWith(`/?ref=${CODE}`), `partner sign-up returns name + digits code (${j.code}) + share link`);
   ok(CODE.startsWith(first.toUpperCase().slice(0, 3)), "the code starts with the first 3 letters of the name");
 
-  r = await partner({ name: `${first} Again`, phone: `+91 ${phoneA}`, upi_same: "1", email: "partner.a2@example.com" });
+  r = await partner({ name: `${first} Again`, phone: `+91 ${phoneA}`, upi_same: "1", email: "Partner.A@example.com" });
   j = await r.json();
-  ok(r.status === 200 && j.ok && j.existing && j.code === CODE, "same mobile again returns the existing code");
+  ok(r.status === 200 && j.ok && j.existing && j.code === CODE, "same mobile + email again returns the existing code");
 
   r = await partner({ name: `${first} Second`, phone: phoneB, upi_phone: "9123456780", email: "partner.b@example.com" });
   j = await r.json();
@@ -222,7 +222,7 @@ if (!READONLY) {
   r = await partner({ name: `${first} Tester`, phone: phoneA, upi_same: "1", email: "partner.a@example.com" }); j = await r.json();
   ok(j.ok && j.existing && j.stats && j.stats.referred === 2, "re-joining with same mobile + email shows the dashboard");
   r = await partner({ name: `${first} Tester`, phone: phoneA, upi_same: "1", email: "other@example.com" }); j = await r.json();
-  ok(j.ok && j.existing && !j.stats, "re-joining with a different email returns the code but no stats");
+  ok(r.status === 409 && !j.ok && !j.code && !j.name && !j.stats, "re-joining with a different email reveals nothing (no code, name or stats)");
 
   // Duplicate guard: same mobile twice within 10 minutes -> one lead (no second email).
   const dupPhone = uniqPhone();

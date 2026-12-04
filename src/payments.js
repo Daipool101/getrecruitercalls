@@ -31,6 +31,8 @@ export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-
 const WORK_DONE_KEEP_DAYS = 30; // passwords kept this long after "work complete"
 const HARD_DELETE_DAYS = 120; // ...and never longer than this after they were shared
 const SESSIONS_PER_LEAD_PER_HOUR = 20;
+const MAX_WEBHOOK_BYTES = 64_000; // Zoho webhook payloads are a few KB
+const MAX_FORM_BYTES = 16_000;    // welcome form + admin actions
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit tested in tests/unit.mjs)                        */
@@ -301,6 +303,25 @@ export function createPayments(deps) {
   /* ---------- helpers ---------- */
 
   const redirect = (to) => new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
+  // Reads a request body but stops at `max` bytes (also when there is no Content-Length): null = too large.
+  async function readCapped(request, max) {
+    if (Number(request.headers.get("Content-Length") || 0) > max) return null;
+    if (!request.body) return "";
+    const reader = request.body.getReader(), chunks = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) { try { await reader.cancel(); } catch {} return null; }
+      chunks.push(value);
+    }
+    const all = new Uint8Array(size);
+    let o = 0;
+    for (const c of chunks) { all.set(c, o); o += c.byteLength; }
+    return new TextDecoder().decode(all);
+  }
+  const tooLarge = () => json({ ok: false, error: "Request too large." }, 413);
   async function leadWithToken(env, id, token, kind = "pay") {
     const n = Number(id);
     if (!Number.isInteger(n) || n < 1 || !env.APP_SECRET) return null;
@@ -488,7 +509,8 @@ export function createPayments(deps) {
   /* ---------- POST /api/zoho/webhook ---------- */
 
   async function handleWebhook(request, env, ctx, url) {
-    const raw = await request.text();
+    const raw = await readCapped(request, MAX_WEBHOOK_BYTES);
+    if (raw === null) return tooLarge();
     const key = env.ZOHO_WEBHOOK_KEY || (mockOn(env, url) ? "mock-webhook-key" : "");
     if (!(await verifyWebhookSignature(request.headers.get("X-Zoho-Webhook-Signature"), raw, key))) return json({ ok: false, error: "bad signature" }, 401);
     let body = {};
@@ -518,8 +540,10 @@ export function createPayments(deps) {
     if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
     const origin = request.headers.get("Origin");
     if (origin) { let h = ""; try { h = new URL(origin).host; } catch {} if (h !== url.host) return json({ ok: false, error: "Invalid origin." }, 403); }
+    const rawForm = await readCapped(request, MAX_FORM_BYTES);
+    if (rawForm === null) return tooLarge();
     let d = {};
-    try { d = await request.json(); } catch { return json({ ok: false, error: "Could not read the form." }, 400); }
+    try { d = JSON.parse(rawForm) || {}; } catch { return json({ ok: false, error: "Could not read the form." }, 400); }
     const lead = await leadWithToken(env, d.l, d.t, "welcome");
     if (!lead || !lead.paid_at) return json({ ok: false, error: "This link is not valid. Please message us on WhatsApp." }, 404);
     const login = clean(d.login, 120);
@@ -579,6 +603,17 @@ export function createPayments(deps) {
   async function handleAdmin(request, env, ctx, url) {
     const who = await adminEmail(request, env, url);
     if (!who) return json({ ok: false, error: "Not allowed." }, 403);
+    // Cross-site request forgery: admin actions must come from our own page, as JSON (another site can't send that
+    // without a CORS pre-check, which we never answer).
+    let input = {};
+    if (request.method === "POST") {
+      const origin = request.headers.get("Origin");
+      if (origin) { let h = ""; try { h = new URL(origin).host; } catch {} if (h !== url.host) return json({ ok: false, error: "Invalid origin." }, 403); }
+      if (!/^application\/json(;|\s|$)/i.test(request.headers.get("Content-Type") || "")) return json({ ok: false, error: "JSON only." }, 415);
+      const raw = await readCapped(request, MAX_FORM_BYTES);
+      if (raw === null) return tooLarge();
+      try { input = JSON.parse(raw || "{}") || {}; } catch { input = {}; }
+    }
     await ensurePaySchema(env);
     const path = url.pathname.replace(/^\/api\/admin/, "");
     if (path === "/clients" && request.method === "GET") {
@@ -589,7 +624,7 @@ export function createPayments(deps) {
       return json({ ok: true, admin: who, mode: mode(env), clients: rows.results || [] });
     }
     if (path === "/reveal" && request.method === "POST") {
-      const { lead_id } = await request.json().catch(() => ({}));
+      const { lead_id } = input;
       const row = await env.DB.prepare("SELECT secret_enc, view_log FROM naukri_access WHERE lead_id = ?1").bind(Number(lead_id)).first();
       if (!row || !row.secret_enc) return json({ ok: false, error: "No password stored (deleted or never shared)." }, 404);
       const log = `${row.view_log || ""}${new Date().toISOString()} ${who}\n`.slice(-4000);
@@ -598,13 +633,13 @@ export function createPayments(deps) {
       return json({ ok: true, password: await decryptText(env.APP_SECRET, row.secret_enc) });
     }
     if (path === "/complete" && request.method === "POST") {
-      const { lead_id } = await request.json().catch(() => ({}));
+      const { lead_id } = input;
       await env.DB.prepare(`UPDATE naukri_access SET work_done_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
           delete_after = strftime('%Y-%m-%dT%H:%M:%SZ','now','+${WORK_DONE_KEEP_DAYS} days') WHERE lead_id = ?1`).bind(Number(lead_id)).run();
       return json({ ok: true });
     }
     if (path === "/delete-now" && request.method === "POST") {
-      const { lead_id } = await request.json().catch(() => ({}));
+      const { lead_id } = input;
       await env.DB.prepare("UPDATE naukri_access SET secret_enc = NULL, deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE lead_id = ?1").bind(Number(lead_id)).run();
       return json({ ok: true });
     }

@@ -13,7 +13,7 @@
   var pay = $('[data-page="payment"]');
   if (pay) {
     var st = q.get("status") || "invalid";
-    if (!pay.querySelector('[data-st="' + st + '"]')) st = "invalid";
+    if (!/^[a-z]{1,12}$/.test(st) || !pay.querySelector('[data-st="' + st + '"]')) st = "invalid";
     show(pay.querySelector('[data-st="' + st + '"]'), true);
     var l = q.get("l"), s = q.get("s");
     if (l && s) Array.prototype.forEach.call(pay.querySelectorAll("[data-retry]"), function (a) { a.href = "/api/pay?l=" + encodeURIComponent(l) + "&s=" + encodeURIComponent(s); });
