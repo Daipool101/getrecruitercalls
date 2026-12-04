@@ -93,10 +93,17 @@ function handleWhatsApp(url, env) {
   const number = String(env.WHATSAPP_NUMBER || "").replace(/\D/g, "");
   if (number.length < 10) return Response.redirect(new URL("/contact/", url).toString(), 302);
   const plan = url.searchParams.get("plan") || "";
+  const from = url.searchParams.get("from") || "";
+  // Customers who already paid (or tried to) get a message that fits where they are.
+  const AFTER_PAYMENT = {
+    "welcome-done": "Hi team! 🎉 I’ve just paid and shared my Naukri details on your website. I’m ready to get started. What are the next steps?",
+    "welcome-invalid": "Hi team! I’ve made a payment on your website, but my confirmation page isn’t opening. Can you please help me?",
+    payment: "Hi team! I tried to pay on your website, but the payment didn’t go through. Can you help me complete it?",
+  };
   const opener = "Hi team! My Naukri profile has been around forever, but recruiter calls are still a rare sight. 😭";
-  const text = plan === "done-for-you"
+  const text = AFTER_PAYMENT[from] || (plan === "done-for-you"
     ? `${opener} I want the Done-For-You Job Search (₹8,999). Please take over my Naukri job search and help me turn things around!`
-    : `${opener} I desperately need a profile makeover. Help me turn things around!`;
+    : `${opener} I desperately need a profile makeover. Help me turn things around!`);
   return new Response(null, {
     status: 302,
     // api.whatsapp.com keeps emojis intact; the wa.me short link turns them into "�" when it re-redirects.

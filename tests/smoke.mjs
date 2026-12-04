@@ -59,6 +59,11 @@ ok(!home.text.includes("wa.me/"), "WhatsApp number is not in the page HTML");
 const wa = await fetch(BASE + "/api/whatsapp?from=test&plan=makeover", { redirect: "manual" });
 ok(wa.status === 302 && /^(https:\/\/api\.whatsapp\.com\/send\?phone=\d{10,}&text=.*%F0%9F%98%AD|.*\/contact\/$)/.test(wa.headers.get("location") || ""), `GET /api/whatsapp redirects (${(wa.headers.get("location") || "").slice(0, 24)}…)`);
 ok(wa.headers.get("x-robots-tag") === "noindex, nofollow", "API responses are noindex");
+for (const [from, must] of [["welcome-done", "just paid"], ["payment", "didn’t go through"], ["welcome-invalid", "isn’t opening"]]) {
+  const w = await fetch(BASE + `/api/whatsapp?from=${from}`, { redirect: "manual" });
+  const text = decodeURIComponent((w.headers.get("location") || "").split("text=")[1] || "");
+  ok(w.status === 302 && (text.includes(must) || /\/contact\/$/.test(w.headers.get("location") || "")) && !text.includes("rare sight"), `WhatsApp message after payment (${from}) fits the situation`);
+}
 
 if (!READONLY) {
   const PDF = new Uint8Array([...new TextEncoder().encode("%PDF-1.4\n"), ...new Uint8Array(400).fill(32), ...new TextEncoder().encode("\n%%EOF")]);
