@@ -302,6 +302,8 @@ export function createPayments(deps) {
 
   /* ---------- helpers ---------- */
 
+  // Customer name for Zoho: letters, digits, spaces and . ' - only, max 80 (falls back to "Customer").
+  const asciiName = (n) => String(n || "").normalize("NFKD").replace(/[^A-Za-z0-9 .'-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "Customer";
   const redirect = (to) => new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
   // Reads a request body but stops at `max` bytes (also when there is no Content-Length): null = too large.
   async function readCapped(request, max) {
@@ -367,28 +369,34 @@ export function createPayments(deps) {
 
     const back = `${siteUrl(env, url)}/api/pay/return`;
     const phone = String(lead.phone || "").replace(/\D/g, "").slice(-10);
+    // Plain-ASCII text only (Zoho may refuse symbols like "·"). If Zoho refuses the UPI-only setting, retry once
+    // without it so the customer always reaches the checkout (cards/net banking then show too). Fix 6 Dec 2026.
+    const sessionBody = (withMethods) => ({
+      amount, currency: "INR",
+      description: `GetShortlisted ${PLAN_NAMES[plan]} - Order GS-${lead.id}`,
+      reference_number: `GS-${lead.id}`,
+      invoice_number: `GS-${lead.id}`,
+      expires_in: 900,
+      configurations: {
+        ...(withMethods ? { allowed_payment_methods: paymentMethods(env) } : {}),
+        hosted_checkout_parameters: {
+          success_url: back, failure_url: back,
+          description: `${PLAN_NAMES[plan]} - Order GS-${lead.id}`,
+          name: asciiName(lead.name), email: lead.email,
+          ...(phone.length === 10 ? { phone, phone_country_code: "IN" } : {}), // ISO code, per Zoho's example
+          udf1: String(lead.id),
+        },
+      },
+    });
     let session;
     try {
-      const data = await zohoApi(env, url, "/paymentsessions", {
-        method: "POST",
-        body: {
-          amount, currency: "INR",
-          description: `GetShortlisted ${PLAN_NAMES[plan]} · Order GS-${lead.id}`,
-          reference_number: `GS-${lead.id}`,
-          invoice_number: `GS-${lead.id}`,
-          expires_in: 900,
-          configurations: {
-            allowed_payment_methods: paymentMethods(env),
-            hosted_checkout_parameters: {
-              success_url: back, failure_url: back,
-              description: `${PLAN_NAMES[plan]} · Order GS-${lead.id}`,
-              name: String(lead.name).slice(0, 80), email: lead.email,
-              ...(phone.length === 10 ? { phone, phone_country_code: "IN" } : {}), // ISO code, per Zoho's example
-              udf1: String(lead.id),
-            },
-          },
-        },
-      });
+      let data;
+      try {
+        data = await zohoApi(env, url, "/paymentsessions", { method: "POST", body: sessionBody(true) });
+      } catch (err) {
+        console.error("create payment session (UPI only) failed, retrying without allowed_payment_methods:", err.message);
+        data = await zohoApi(env, url, "/paymentsessions", { method: "POST", body: sessionBody(false) });
+      }
       session = data.payments_session || data.payment_session || data;
     } catch (err) {
       console.error("create payment session failed", err.message);
@@ -735,6 +743,32 @@ export function createPayments(deps) {
       } catch (e) { r.error = e.message; }
       out.create_session.push(r);
     }
+    // Which part of the real checkout request does Zoho refuse? Each variant creates one throw-away ₹ session
+    // (expires unpaid in 5 minutes) on the current API host and reports Zoho's answer.
+    if (token) {
+      const hc = { success_url: back, failure_url: back, description: "Connection check", name: "Connection check", email: "check@example.com" };
+      const variants = {
+        basic_1_rupee: { amount: 1, description: "GetShortlisted connection check", configurations: { hosted_checkout_parameters: hc } },
+        upi_only_1_rupee: { amount: 1, description: "GetShortlisted connection check", configurations: { allowed_payment_methods: ["upi"], hosted_checkout_parameters: hc } },
+        upi_only_5999: { amount: 5999, description: "GetShortlisted connection check", configurations: { allowed_payment_methods: ["upi"], hosted_checkout_parameters: hc } },
+        basic_5999: { amount: 5999, description: "GetShortlisted connection check", configurations: { hosted_checkout_parameters: hc } },
+        middle_dot_text: { amount: 1, description: "GetShortlisted Profile Makeover · Order GS-1", configurations: { hosted_checkout_parameters: { ...hc, description: "Profile Makeover · Order GS-1" } } },
+        phone_in: { amount: 1, description: "GetShortlisted connection check", configurations: { hosted_checkout_parameters: { ...hc, phone: "9876543210", phone_country_code: "IN" } } },
+      };
+      out.variants = {};
+      for (const [name, v] of Object.entries(variants)) {
+        try {
+          const res = await fetch(`${z.api}/paymentsessions?account_id=${encodeURIComponent(z.accountId)}`, {
+            method: "POST", headers: { Authorization: `Zoho-oauthtoken ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ currency: "INR", reference_number: `CHECK-${Date.now()}`, expires_in: 300, ...v }),
+          });
+          const text = await res.text();
+          let data = {}; try { data = JSON.parse(text); } catch {}
+          const sess = data.payments_session || data.payment_session || {};
+          out.variants[name] = { http_status: res.status, ok: !!sess.access_key, zoho_code: data.code ?? null, zoho_message: data.message || (!data.code ? text.slice(0, 200) : null) };
+        } catch (e) { out.variants[name] = { error: e.message }; }
+      }
+    }
     out.current_checkout_base = z.checkout;
     return new Response(JSON.stringify(out, null, 2), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
   }
@@ -749,6 +783,12 @@ export function createPayments(deps) {
     if (!/^Zoho-oauthtoken mock-access-/.test(request.headers.get("Authorization") || "") && !p.startsWith("/hostedcheckout/")) return json({ code: 57, message: "invalid oauth token" }, 401);
     if (p === "/paymentsessions" && request.method === "POST") {
       const body = await request.json();
+      // Strict like a picky real gateway: only plain-ASCII text, and a customer named "Rejectupi ..." makes the
+      // UPI-only setting fail (tests the automatic retry without it).
+      const hcp = (body.configurations && body.configurations.hosted_checkout_parameters) || {};
+      const texts = [body.description, body.reference_number, body.invoice_number, hcp.description, hcp.name].filter(Boolean).join(" ");
+      if (/[^ -~]/.test(texts)) return json({ code: 9001, message: "mock: invalid characters" }, 400);
+      if (/^Rejectupi/i.test(hcp.name || "") && body.configurations.allowed_payment_methods) return json({ code: 9002, message: "mock: allowed_payment_methods not enabled" }, 400);
       const sid = `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
       const key = `ak_${crypto.randomUUID().replace(/-/g, "")}`;
       await env.DB.prepare("INSERT INTO zoho_mock (session_id, access_key, body) VALUES (?1, ?2, ?3)").bind(sid, key, JSON.stringify(body)).run();

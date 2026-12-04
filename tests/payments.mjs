@@ -78,7 +78,20 @@ ok(p.r1.status === 302 && /\/api\/__zoho_mock\/hostedcheckout\/ak_/.test(p.check
 ok(a.pay && a.pay.amount === 5999 && JSON.stringify(a.pay.methods) === '["upi"]', "lead reply carries the exact amount + methods for the hand-off screen");
 const sentBody = JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${p.checkout.split("/hostedcheckout/")[1]}'`)[0].body);
 ok(JSON.stringify(sentBody.configurations.allowed_payment_methods) === '["upi"]', "Zoho is asked for UPI only (cards and net banking cost more)");
-ok(sentBody.configurations.hosted_checkout_parameters.description === `Profile Makeover · Order GS-${a.id}` && !sentBody.configurations.hosted_checkout_parameters.description.includes("Happy"), "checkout description is the plan + order number (no customer name)");
+ok(/^[ -~]+$/.test(sentBody.description + sentBody.configurations.hosted_checkout_parameters.description) && sentBody.description.includes(`Order GS-${a.id}`), "checkout text is plain ASCII with the order number (no symbols Zoho could refuse)");
+{
+  const u = await newLead({ name: "Akash Ramdev Jaiswal ✨ अक्षय", email: "unicode.name@example.com" });
+  const pu = await payThrough(u.pay_url, "success");
+  ok(pu.final.includes("/welcome/"), "customer name with Hindi letters / emoji still reaches checkout and pays");
+  const ub = JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${pu.checkout.split("/hostedcheckout/")[1]}'`)[0].body);
+  ok(ub.configurations.hosted_checkout_parameters.name === "Akash Ramdev Jaiswal", `name sent to Zoho is cleaned ("${ub.configurations.hosted_checkout_parameters.name}")`);
+  const r = await newLead({ name: "Rejectupi Customer", email: "rejectupi@example.com" });
+  const pr = await payThrough(r.pay_url, "success");
+  ok(pr.r1.status === 302 && pr.checkout.includes("/hostedcheckout/") && pr.final.includes("/welcome/"), "if Zoho refuses UPI-only, the customer still gets checkout (automatic retry) and can pay");
+  const rb = JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${pr.checkout.split("/hostedcheckout/")[1]}'`)[0].body);
+  ok(!rb.configurations.allowed_payment_methods, "the retry is sent without the UPI-only setting");
+}
+ok(sentBody.configurations.hosted_checkout_parameters.description === `Profile Makeover - Order GS-${a.id}` && !sentBody.configurations.hosted_checkout_parameters.description.includes("Happy"), "checkout description is the plan + order number (no customer name)");
 ok(/\/api\/pay\/return\?payments_session_id=.*&signature=[0-9a-f]{64}/.test(p.ret), "Zoho returns with a signed return URL");
 ok(/\/welcome\/\?l=\d+&t=[0-9a-f]{40}$/.test(p.final), "successful payment lands on the secure welcome page");
 let c = await clientById(a.id);
