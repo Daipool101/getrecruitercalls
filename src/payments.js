@@ -198,9 +198,10 @@ export function createPayments(deps) {
     return n >= 1 && n <= (sandbox ? 1000 : 100) ? n : 1;
   };
   /**
-   * Payment methods offered on Zoho's checkout. Default (owner's decision 6 Dec 2026): ALL methods enabled in Zoho
-   * (UPI, cards, net banking...), so we send no restriction at all, exactly as in the sandbox tests of 5 Dec.
-   * Optional PAYMENT_METHODS (comma list: upi, card, net_banking, wallet, bank_transfer) narrows it, e.g. "upi".
+   * Payment methods offered on Zoho's checkout: PAYMENT_METHODS in wrangler.jsonc, set to "upi" (owner's decision
+   * 6 Dec 2026: UPI fee 0.5% vs 2% for cards / net banking). Empty or "all" = every method enabled in Zoho.
+   * Comma list: upi, card, net_banking, wallet, bank_transfer. If Zoho ever refuses the restriction, handlePay retries
+   * once without it, so the customer still reaches a working checkout.
    * restrictedMethods() = null means "no restriction".
    */
   const PAY_METHODS = ["upi", "card", "net_banking", "wallet", "bank_transfer"];

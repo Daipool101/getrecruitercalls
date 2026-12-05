@@ -75,9 +75,9 @@ const a = await newLead({ name: "Happy Path Customer" });
 ok(a.ok && a.id && /\/api\/pay\?l=\d+&s=[0-9a-f]{32}$/.test(a.pay_url || ""), "lead returns a signed pay link");
 let p = await payThrough(a.pay_url, "success");
 ok(p.r1.status === 302 && /\/api\/__zoho_mock\/hostedcheckout\/ak_/.test(p.checkout), "pay link redirects to Zoho hosted checkout");
-ok(a.pay && a.pay.amount === 5999 && JSON.stringify(a.pay.methods) === '["upi","card","net_banking"]', "lead reply carries the exact amount + all methods (UPI, card, net banking) for the hand-off screen");
+ok(a.pay && a.pay.amount === 5999 && JSON.stringify(a.pay.methods) === '["upi"]', "lead reply carries the exact amount + UPI-only for the hand-off screen");
 const sentBody = JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${p.checkout.split("/hostedcheckout/")[1]}'`)[0].body);
-ok(!("allowed_payment_methods" in sentBody.configurations), "Zoho gets NO method restriction, so checkout shows UPI, card and net banking (owner's choice)");
+ok(JSON.stringify(sentBody.configurations.allowed_payment_methods) === '["upi"]', "Zoho is told UPI only (no cards / net banking: owner's choice, lower fee)");
 ok(/^[ -~]+$/.test(sentBody.description + sentBody.configurations.hosted_checkout_parameters.description) && sentBody.description.includes(`Order GS-${a.id}`), "checkout text is plain ASCII with the order number (no symbols Zoho could refuse)");
 {
   const u = await newLead({ name: "Akash Ramdev Jaiswal ✨ अक्षय", email: "unicode.name@example.com" });
@@ -87,9 +87,9 @@ ok(/^[ -~]+$/.test(sentBody.description + sentBody.configurations.hosted_checkou
   ok(ub.configurations.hosted_checkout_parameters.name === "Akash Ramdev Jaiswal", `name sent to Zoho is cleaned ("${ub.configurations.hosted_checkout_parameters.name}")`);
   const r = await newLead({ name: "Rejectupi Customer", email: "rejectupi@example.com" });
   const pr = await payThrough(r.pay_url, "success");
-  ok(pr.r1.status === 302 && pr.checkout.includes("/hostedcheckout/") && pr.final.includes("/welcome/"), "a customer whose name the strict fake Zoho dislikes with UPI-only still gets checkout and can pay");
+  ok(pr.r1.status === 302 && pr.checkout.includes("/hostedcheckout/") && pr.final.includes("/welcome/"), "if Zoho ever refuses UPI-only, the customer still gets a working checkout and can pay");
   const rb = JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${pr.checkout.split("/hostedcheckout/")[1]}'`)[0].body);
-  ok(!rb.configurations.allowed_payment_methods, "checkout request carries no UPI-only setting");
+  ok(!rb.configurations.allowed_payment_methods, "(that fallback retry is sent without the UPI-only setting)");
 }
 ok(sentBody.configurations.hosted_checkout_parameters.description === `Profile Makeover - Order GS-${a.id}` && !sentBody.configurations.hosted_checkout_parameters.description.includes("Happy"), "checkout description is the plan + order number (no customer name)");
 ok(/\/api\/pay\/return\?payments_session_id=.*&signature=[0-9a-f]{64}/.test(p.ret), "Zoho returns with a signed return URL");

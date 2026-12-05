@@ -22,7 +22,7 @@ const payment = {
   <div data-st="failed" hidden>
     <span class="eyebrow">Payment not completed</span>
     <h1>Your payment didn’t go through</h1>
-    <p class="lead">No money was taken. If it was, your bank reverses it automatically within 5 to 7 working days. You can try again by UPI, card or net banking.</p>
+    <p class="lead">No money was taken. If it was, your bank reverses it automatically within 5 to 7 working days. You can try again with any UPI app.</p>
     <p><a class="btn btn-gold btn-lg" href="/contact/" data-retry>Try again</a></p>
   </div>
   <div data-st="error" hidden>

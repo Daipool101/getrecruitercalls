@@ -10,13 +10,13 @@ const L = !!SITE.paymentsLive;
 export const COPY = {
   // Note under the pricing cards
   plansNote: L
-    ? "Fill the form and pay securely by UPI (Google Pay, PhonePe, Paytm), debit/credit card or net banking. We start within 24 hours. Results depend on your experience, skills and the job market, so no honest service can guarantee a job."
+    ? "Fill the form and pay securely by UPI (Google Pay, PhonePe, Paytm, BHIM or any UPI app). We start within 24 hours. Results depend on your experience, skills and the job market, so no honest service can guarantee a job."
     : "Fill the form and we’ll confirm your plan on WhatsApp within 24 hours, before you pay. Results depend on your experience, skills and the job market, so no honest service can guarantee a job.",
   // Home: ticks next to the form
-  tickPay: L ? "Pay securely by UPI, card or net banking" : "Plan confirmed on WhatsApp before you pay",
+  tickPay: L ? "Pay securely by UPI" : "Plan confirmed on WhatsApp before you pay",
   tickPassword: L ? "Your Naukri password is never typed in this form" : "Your Naukri password is never typed on this website",
   // Home FAQ: price
-  priceFaqEnd: L ? "You pay securely by UPI, card or net banking right after the form." : "We confirm everything with you on WhatsApp before you pay.",
+  priceFaqEnd: L ? "You pay securely by UPI right after the form." : "We confirm everything with you on WhatsApp before you pay.",
   // Home + services FAQ: why we need the login
   loginFaq: L
     ? "<p>Naukri profiles don’t have a shareable public link, so we update yours from inside your account. Our form doesn’t ask for any Naukri details. After you pay, you get a private page to share your Naukri login and password (or tell us you don’t know it and we’ll help on WhatsApp). It is shared only with our two-person team, and we recommend you change it once we’re done.</p>"
@@ -27,19 +27,19 @@ export const COPY = {
   servicesPriceEnd: L ? "You pay securely online right after the form." : "We confirm everything on WhatsApp before you pay.",
   // Naukri profile optimization page: step 2
   stepTwoTitle: L ? "You pay securely" : "We confirm on WhatsApp",
-  stepTwoText: L ? "Pay by UPI, card or net banking right after the form. Then share your Naukri login on a private page." : "Within 24 hours we confirm your target role, cities and plan, and share payment details.",
+  stepTwoText: L ? "Pay by UPI right after the form. Then share your Naukri login on a private page." : "Within 24 hours we confirm your target role, cities and plan, and share payment details.",
   // Pricing page FAQs + steps
   afterFormFaq: L
-    ? "<p>You pay securely right away by UPI, card or net banking. Then you share your Naukri login on a private page, and we message you on WhatsApp within 24 hours to start.</p>"
+    ? "<p>You pay securely right away by UPI. Then you share your Naukri login on a private page, and we message you on WhatsApp within 24 hours to start.</p>"
     : "<p>We message you on WhatsApp within 24 hours to confirm your plan, target role and city, and share the payment details. Work starts once payment is received.</p>",
   howPayFaq: L
-    ? "<p>Online, through Zoho Payments’ secure page, by UPI (Google Pay, PhonePe, Paytm, BHIM and more), debit/credit card or net banking. You get a receipt by email.</p>"
+    ? "<p>Online, through Zoho Payments’ secure page, by UPI (Google Pay, PhonePe, Paytm, BHIM or any UPI app). You get a receipt by email.</p>"
     : "<p>We share the payment details on WhatsApp after confirming your plan. Work starts once payment is received.</p>",
-  pricingStep1: L ? ["You pay securely", "Right after the form, by UPI, card or net banking. Zoho Payments emails your receipt."] : ["We message you on WhatsApp within 24 hours", "We confirm your plan, target role and cities, and answer your questions."],
+  pricingStep1: L ? ["You pay securely", "Right after the form, by UPI. Zoho Payments emails your receipt."] : ["We message you on WhatsApp within 24 hours", "We confirm your plan, target role and cities, and answer your questions."],
   pricingStep2: L ? ["You share your Naukri login", "On a private page right after payment. Not sure of your password? We’ll help on WhatsApp."] : ["You pay", "We share the payment details on WhatsApp. Work starts once payment is received."],
   // Contact page
   payNowFaq: L
-    ? "<p>Yes. After the form you go to Zoho Payments’ secure page and pay by UPI (Google Pay, PhonePe, Paytm and more), card or net banking. Work starts once payment is received.</p>"
+    ? "<p>Yes. After the form you go to Zoho Payments’ secure page and pay by UPI (Google Pay, PhonePe, Paytm or any UPI app). Work starts once payment is received.</p>"
     : "<p>No. Filling the form doesn’t charge anything. We first confirm your plan, target role and cities on WhatsApp, then share the payment details. Work starts once payment is received.</p>",
   safeFaq: L
     ? "<p>Yes. We use your details only to provide the service and never sell them. Your Naukri password is never typed in the main form; after payment you share it on a private page, only with our two-person team. See our <a href=\"/privacy-policy/\">Privacy Policy</a>.</p>"

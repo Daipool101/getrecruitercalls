@@ -5,7 +5,7 @@ Status: **built and tested, switched OFF** on the live site (`PAYMENTS_ENABLED: 
 
 ## How it works (customer view)
 1. Fills the form (resume, plan, referral code) → lead saved, owners emailed (the lead email does **not** contain the payment link; owner decision 6 Dec).
-2. Goes straight to **Zoho's secure checkout** (UPI / GPay / PhonePe / card / net banking). Zoho emails the receipt.
+2. Goes straight to **Zoho's secure checkout** (UPI only: GPay / PhonePe / Paytm / any UPI app). Zoho emails the receipt.
 3. Comes back → our server asks Zoho's API whether the payment really succeeded (a URL alone is never trusted).
    Zoho's signed **webhook** confirms it too, so closing the tab early is fine.
 4. Lands on **/welcome/** (private link): Naukri login email/mobile + password, or ticks "I don't know my password"
@@ -28,8 +28,9 @@ Failed / pending / error → `/payment/` page with "Try again" and WhatsApp. Ref
 - The fake Zoho used by tests only works on localhost with `ZOHO_MOCK=1`.
 
 ## Checkout settings (6 Dec 2026, Nishit's feedback)
-- All methods by default: UPI, cards, net banking (owner's decision 6 Dec 2026, after trying UPI-only). Optional
-  `PAYMENT_METHODS` var narrows it (e.g. `upi`). Text sent to Zoho must be plain ASCII (a "·" broke checkout on 6 Dec).
+- UPI only: `PAYMENT_METHODS: "upi"` in wrangler.jsonc (owner's decision 6 Dec 2026: UPI fee 0.5% vs 2% for cards /
+  net banking). `"all"` = every method. If Zoho refuses the restriction, checkout retries without it (never broken).
+  Sandbox: a UPI test payment succeeds only up to ₹500, so set TEST_AMOUNT_INR ≤ 500 to complete one. Text sent to Zoho must be plain ASCII (a "·" broke checkout on 6 Dec).
 - Checkout description: "<Plan> · Order GS-<lead id>" (no customer name). Hand-off screen before Zoho: plan, exact amount, UPI apps.
 - Business name/logo on Zoho's checkout page come from Zoho → Settings → Branding (sandbox shows "Sandbox account").
 

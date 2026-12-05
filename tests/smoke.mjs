@@ -251,6 +251,10 @@ console.log("\nForm + referral discount wording (6 Dec 2026)");
   const refer = await get("/refer/");
   ok(/Your friend saves too: <b>₹200 off<\/b> Profile Makeover or <b>₹300 off<\/b> Done-For-You/.test(refer.text), "Refer page tells partners their friend gets ₹200 / ₹300 off");
   ok(/same mobile number and email/.test(refer.text), "'forgot my code' explains: same mobile + email");
+  for (const path of ["/", "/pricing/", "/faq/", "/payment/?status=failed", "/refund-policy/"]) {
+    const pg = await get(path);
+    ok(pg.status === 200 && !/net banking|debit\/credit card|UPI, card or/i.test(pg.text), `${path}: no card / net banking wording (UPI only)`);
+  }
   const js = await get("/js/main.js");
   ok(/5 \* 1024 \* 1024/.test(js.text) && /Referral discount/.test(js.text) && /off Profile Makeover/.test(js.text) && /data-price/.test(js.text) && !/el\.naukri_login/.test(js.text), "site script: 5 MB limit, discount preview on the form + hand-off screen, no Naukri field");
 }

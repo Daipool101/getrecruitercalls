@@ -66,7 +66,10 @@
     "SITE_URL": "https://getshortlisted.in",
     // "test" = only emails in the TEST_EMAILS secret see checkout. Stays fully OFF until the Zoho keys + APP_SECRET exist.
     "PAYMENTS_ENABLED": "test",
-    "ZOHO_ENV": "sandbox"
+    "ZOHO_ENV": "sandbox",
+    // Owner decision 6 Dec 2026: UPI only on Zoho's checkout (0.5% fee vs 2% for cards / net banking).
+    // "all" (or delete this line) = every method enabled in Zoho. Comma list also works, e.g. "upi,card".
+    "PAYMENT_METHODS": "upi"
   },
 
   // Daily at 03:00 IST: delete stored Naukri passwords that are past their delete date (src/payments.js → cleanup).

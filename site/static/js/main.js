@@ -210,7 +210,7 @@
                 window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", coupon: Number(res.discount) > 0 ? "REFERRAL" : undefined, form_page: location.pathname });
               }
             } catch (x) {}
-            // Payments switched on: go straight to Zoho's secure checkout (UPI, card, net banking).
+            // Payments switched on: go straight to Zoho's secure checkout (UPI only, see PAYMENT_METHODS).
             if (res.pay_url) {
               // Hand-off screen: a short order summary, then on to Zoho's secure checkout.
               var q = res.pay || {};

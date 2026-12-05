@@ -439,7 +439,7 @@ ${hero(refundCrumbs, "", "Refund & Cancellation Policy", "Last updated: 27 Novem
   <li><strong>Failed payment:</strong> money left your account but the payment did not reach us. This is usually reversed automatically by your bank or the payment provider.</li>
   <li><strong>We can’t take up your order:</strong> if we decide not to start your order (for example, because it needs false information, see section 5 of our <a href="/terms/">Terms</a>) before any work begins.</li>
 </ul>
-<p>Approved refunds go back to the <strong>original payment method</strong> (UPI, card or bank account) within <strong>5 to 7 working days</strong>. Your bank may take a little longer to show it.</p>
+<p>Approved refunds go back to the <strong>original payment method</strong> (the same UPI / bank account) within <strong>5 to 7 working days</strong>. Your bank may take a little longer to show it.</p>
 
 <h2>5. If something isn’t right</h2>
 <p>If anything we delivered has a factual mistake, or something included in your plan is missing, tell us within <strong>7 days</strong> of delivery and we’ll correct it at no extra cost. We want you to be happy with your profile.</p>
