@@ -1,6 +1,7 @@
 import { leadForm, faqList, faqSchema, serviceSchema, pricingCards, waButton } from "../layout.mjs";
 import { COPY } from "../copy.mjs";
 import { ICON } from "../icons.mjs";
+import { heroResult } from "../results.mjs";
 import { POPULAR, guideLinks } from "../guides.mjs";
 import { SITE, PLANS, inr, REFERRAL_PERCENT } from "../config.mjs";
 
@@ -72,23 +73,8 @@ const body = `
       </ul>
     </div>
 
-    <div class="hero-visual" aria-hidden="true">
-      <div class="pcard pc-forest">
-        <span class="pc-icon ring">${ICON.phone}</span>
-        <div><b>Incoming call</b><small>HR Recruiter · Hiring now</small></div>
-      </div>
-      <div class="pcard pc-gold">
-        <div><b>Profile views</b><small>Going up this week</small></div>
-        <span class="bars-mini"><i></i><i></i><i></i><i></i><i></i></span>
-      </div>
-      <div class="pcard pc-clay">
-        <div><b>Resume headline</b><small>Matches recruiter searches</small></div>
-        <span class="pc-check">✓</span>
-      </div>
-      <div class="pcard pc-sand">
-        <div><b>Jobs applied for you</b><small>On the Done-For-You plan</small></div>
-        <span class="pc-check dark">✓</span>
-      </div>
+    <div class="hero-visual hero-result">
+      ${heroResult()}
     </div>
   </div>
 </section>
