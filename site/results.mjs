@@ -96,6 +96,6 @@ export function heroResult() {
     <figcaption>${r.note} · name hidden</figcaption>
   </div>
   <div class="hr-float hr-f1" aria-hidden="true"><b>${r.growth}</b><span>search results<br>from last month</span></div>
-  <p class="hr-note">Recreated from the customer’s Naukri app.</p>
+  <p class="hr-note">Actual customer results, visually reconstructed.</p>
 </figure>`;
 }
