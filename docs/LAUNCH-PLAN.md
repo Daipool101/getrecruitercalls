@@ -177,6 +177,11 @@ Real suggestions Google shows — this is how our audience types:
 - ☑ **Security test (VAPT, 5 Dec 2026):** done, fixes live, `npm run test:security` keeps them tested. ⏸ Owner dashboard steps
   from the report (shared in chat, not stored here): Cloudflare security settings, bot check, DMARC, setup key after go-live,
   GitHub repo private, Cloudflare Access for /admin/.
+- ⏰ **Check the SSL certificate chain in mid-February 2027 (before 15 Mar 2027).** Chrome/Edge plan to stop trusting
+  certificate authorities with ECDSA P-256 keys from 15 Mar 2027. On 6 Dec 2026 our chain's intermediate (Google Trust
+  Services "WE1") was P-256; Cloudflare renews our certificate before 18 Feb 2027. After renewal, Claude re-checks the chain
+  (`openssl s_client -connect getshortlisted.in:443 -showcerts`). If an intermediate is still P-256: Cloudflare → SSL/TLS →
+  Edge Certificates → switch the Universal SSL certificate authority to Let's Encrypt (owner, a few clicks), then re-check.
 
 **Current focus (owner, 24 Nov): SEO + GEO + AI search — page 1 on Google, Bing and AI answers.** Working plan: **docs/SEO-GEO-ROADMAP.md** (P0 done 24 Nov: www→root and http→https redirects).
 
