@@ -185,7 +185,7 @@ ${[
     <div>
       <span class="ref-tag ref-tag-lg">Refer &amp; Earn ${REFERRAL_PERCENT}%</span>
       <h2>Know someone not getting calls? Earn ${PLANS.map((p) => inr(Math.round((p.price * REFERRAL_PERCENT) / 100))).join(" or ")} per referral.</h2>
-      <p>Get your code in 30 seconds. When your friend buys a plan, you get ${REFERRAL_PERCENT}% on Google Pay.</p>
+      <p>Get your code in 30 seconds. When your friend buys a plan, you get ${REFERRAL_PERCENT}% via UPI.</p>
     </div>
     <a class="btn btn-gold btn-lg btn-shine" href="/refer/">Get my referral code</a>
   </div>

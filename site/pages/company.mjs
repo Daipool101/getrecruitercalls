@@ -220,7 +220,7 @@ ${hero(privacyCrumbs, "", "Privacy Policy", `Last updated: 21 November 2026`)}
   <li>The plan you are interested in, and the referral code or name of anyone who referred you</li>
   <li>Experience level, target job role and any message you choose to share</li>
 </ul>
-<p><strong>Referral partners</strong> additionally give us their name, mobile number, Google Pay / UPI number and email, used only to run the referral programme and send their earnings.</p>
+<p><strong>Referral partners</strong> additionally give us their name, mobile number, UPI number and email, used only to run the referral programme and send their earnings.</p>
 <p><strong>Information collected automatically:</strong></p>
 <ul>
   <li>The page you submitted the form from and campaign tags (UTM parameters) in the URL</li>
@@ -329,7 +329,7 @@ ${COPY.terms3a}
 <h2 id="referral">6A. Refer &amp; Earn programme</h2>
 <ul>
   <li>Partners who sign up at <a href="/refer/">/refer/</a> get a unique referral code (the first 3 letters of their name plus numbers, for example AKA736) and a share link. Codes given earlier keep working.</li>
-  <li>A partner earns ${REFERRAL_PERCENT}% of the plan fee actually paid by a new client who used their code, link or name. Payment is made to the partner’s Google Pay / UPI number after we receive the client’s payment.</li>
+  <li>A partner earns ${REFERRAL_PERCENT}% of the plan fee actually paid by a new client who used their code, link or name. Payment is made to the partner’s UPI number after we receive the client’s payment.</li>
   <li>Referrals of yourself (same mobile number), fake or duplicate sign-ups, and clients who don’t pay are not eligible. One partner per client: the code or name entered on the client’s form decides.</li>
   <li>We may verify referrals with the client and may change or end the programme at any time; commissions already earned will still be paid.</li>
 </ul>

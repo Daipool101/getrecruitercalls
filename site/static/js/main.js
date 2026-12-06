@@ -362,7 +362,7 @@
     ["earned_inr", "paid_out_inr"].forEach(function (k) { dash.querySelector('[data-stat="' + k + '"]').textContent = inr(st[k]); });
     var due = dash.querySelector("[data-stat-due]");
     due.hidden = !(st.due_inr > 0);
-    due.textContent = st.due_inr > 0 ? inr(st.due_inr) + " is on its way to your Google Pay." : "";
+    due.textContent = st.due_inr > 0 ? inr(st.due_inr) + " is on its way to your UPI." : "";
     var rows = dash.querySelector("[data-ref-rows]");
     rows.textContent = "";
     (st.recent || []).forEach(function (r) {
@@ -420,7 +420,7 @@
     Array.prototype.forEach.call(form.querySelectorAll("[aria-invalid]"), function (n) { n.removeAttribute("aria-invalid"); });
     if (el.name.value.trim().length < 2) return setError("Please enter your full name.", el.name);
     if (!mobile(el.phone.value)) return setError("Please enter a valid 10-digit mobile number.", el.phone);
-    if (!same.checked && !mobile(el.upi_phone.value)) return setError("Please enter the 10-digit number linked to your Google Pay / UPI.", el.upi_phone);
+    if (!same.checked && !mobile(el.upi_phone.value)) return setError("Please enter the 10-digit number linked to your UPI.", el.upi_phone);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(el.email.value.trim())) return setError("Please enter a valid email address.", el.email);
 
     button.disabled = true;

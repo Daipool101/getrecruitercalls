@@ -7,7 +7,7 @@ const friendOff = PLANS.map((p) => `<b>${inr(REFERRAL_DISCOUNT[p.id])} off</b> $
 const FAQS = [
   { q: "How much do I earn?", a: `<p>${REFERRAL_PERCENT}% of the plan your friend buys: ${PLANS.map((p) => `<b>${inr(earn(p))}</b> on ${esc(p.name)} (${inr(p.price)})`).join(" and ")}. No limit on how many people you refer.</p>` },
   { q: "Does my friend get a discount?", a: `<p>Yes. With your code your friend gets ${friendOff}. You still earn ${REFERRAL_PERCENT}% of the full plan price.</p>` },
-  { q: "When and how do I get paid?", a: "<p>After your friend pays for their plan, we send your share to the Google Pay / UPI number you give us. We’ll message you on WhatsApp when it’s sent.</p>" },
+  { q: "When and how do I get paid?", a: "<p>After your friend pays for their plan, we send your share to the UPI number you give us. We’ll message you on WhatsApp when it’s sent.</p>" },
   { q: "What is my referral code?", a: "<p>The first 3 letters of your name plus a few numbers, for example <b>AKA736</b>, made just for you, plus your own share link. Your friend opens your link and the code fills in automatically, or types it in the “Referred by” box. Small or capital letters both work.</p>" },
   { q: "I forgot my code. What do I do?", a: "<p>Fill this form again with the same mobile number and email you joined with, and we’ll show your existing code.</p>" },
   { q: "Can I use my own code?", a: "<p>No. Referrals only count for other people. If you want our service yourself, just sign up normally.</p>" },
@@ -19,7 +19,7 @@ const crumbs = [{ name: "Home", path: "/" }, { name: "Refer & Earn", path: "/ref
 export default {
   path: "/refer/",
   title: `Refer & Earn ${REFERRAL_PERCENT}%: GetShortlisted Referral Programme`,
-  description: `Refer friends who aren’t getting calls on Naukri and earn ${REFERRAL_PERCENT}%: ${PLANS.map((p) => inr(earn(p))).join(" or ")} per referral, paid to your Google Pay / UPI.`,
+  description: `Refer friends who aren’t getting calls on Naukri and earn ${REFERRAL_PERCENT}%: ${PLANS.map((p) => inr(earn(p))).join(" or ")} per referral, paid to your UPI.`,
   keywords: "refer and earn, referral programme india, earn money referring friends, naukri profile referral, getshortlisted referral",
   priority: 0.7,
   schema: [
@@ -33,7 +33,10 @@ export default {
     ${breadcrumbs(crumbs)}
     <span class="eyebrow">Refer & Earn</span>
     <h1>Refer a friend. Earn ${REFERRAL_PERCENT}%.</h1>
-    <p class="lead">Know someone who isn’t getting calls on Naukri? Send them to us. When they buy a plan, you get ${REFERRAL_PERCENT}% on Google Pay. That’s ${PLANS.map((p) => `<b>${inr(earn(p))}</b>`).join(" or ")} per referral. Your friend saves too: ${friendOff}.</p>
+    <p class="lead ref-lead"><b>Help a friend. Earn up to ${inr(Math.max(...PLANS.map(earn)))}.</b></p>
+    <p class="lead">Know someone struggling to get recruiter calls? Refer them to GetShortlisted and earn ${REFERRAL_PERCENT}% on every successful referral, paid directly to you via UPI.</p>
+    <p class="lead">Your friends save too: ${friendOff}.</p>
+    <p class="lead"><b>Unlimited referrals. No earning limits.</b></p>
   </div>
 </section>
 
@@ -45,7 +48,7 @@ export default {
       <ol class="ref-steps">
         <li><b>Get your code</b><span>Fill the form. You instantly get your code, like <code>AKA736</code>, and your share link.</span></li>
         <li><b>Share it</b><span>Send your link on WhatsApp. Friends who open it are tagged to you automatically and get ${friendOff}.</span></li>
-        <li><b>Get paid</b><span>When your friend pays for a plan, you get ${REFERRAL_PERCENT}% on Google Pay / UPI.</span></li>
+        <li><b>Get paid</b><span>When your friend pays for a plan, you get ${REFERRAL_PERCENT}% via UPI.</span></li>
       </ol>
       <div class="earn-cards">
         ${PLANS.map((p) => `<div class="earn-card"><span>${esc(p.name)} · ${inr(p.price)}</span><b>You earn ${inr(earn(p))}</b></div>`).join("")}
@@ -80,10 +83,10 @@ export default {
           <label for="rf-phone">Mobile (WhatsApp)</label>
           <input id="rf-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="15" placeholder="98XXXXXXXX">
         </div>
-        <label class="check"><input type="checkbox" name="upi_same" value="1" checked data-upi-same> My Google Pay number is the same as my mobile</label>
+        <label class="check"><input type="checkbox" name="upi_same" value="1" checked data-upi-same> My UPI number is the same as my mobile</label>
         <div class="field" data-upi-field hidden>
-          <label for="rf-upi">Google Pay / UPI mobile number</label>
-          <input id="rf-upi" name="upi_phone" type="tel" inputmode="tel" maxlength="15" placeholder="Number linked to Google Pay">
+          <label for="rf-upi">UPI mobile number</label>
+          <input id="rf-upi" name="upi_phone" type="tel" inputmode="tel" maxlength="15" placeholder="Number linked to your UPI">
         </div>
         <div class="field">
           <label for="rf-email">Email</label>

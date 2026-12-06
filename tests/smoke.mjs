@@ -177,7 +177,7 @@ if (!READONLY) {
   r = await partner({ name: "Valid Name", phone: "12345", upi_same: "1", email: "a@b.co" });
   ok(r.status === 422, "partner: bad mobile rejected");
   r = await partner({ name: "Valid Name", phone: "9876501234", upi_phone: "", email: "a@b.co" });
-  ok(r.status === 422, "partner: missing Google Pay number rejected");
+  ok(r.status === 422, "partner: missing UPI number rejected");
   r = await partner({ name: "Valid Name", phone: "9876501234", upi_same: "1", email: "nope" });
   ok(r.status === 422, "partner: bad email rejected");
   r = await partner({ name: "Bot", phone: "9876501234", upi_same: "1", email: "a@b.co", company_website: "x" });
@@ -249,7 +249,8 @@ console.log("\nForm + referral discount wording (6 Dec 2026)");
   ok(/max 5 MB/.test(home.text), "form says resumes up to 5 MB");
   ok((home.text.match(/class="po-price" data-price="\d+"/g) || []).length >= 2, "plan cards carry their price for the discount preview");
   const refer = await get("/refer/");
-  ok(/Your friend saves too: <b>₹200 off<\/b> Profile Makeover or <b>₹300 off<\/b> Done-For-You/.test(refer.text), "Refer page tells partners their friend gets ₹200 / ₹300 off");
+  ok(/Your friends save too: <b>₹200 off<\/b> Profile Makeover or <b>₹300 off<\/b> Done-For-You/.test(refer.text), "Refer page tells partners their friend gets ₹200 / ₹300 off");
+  ok(/Help a friend\. Earn up to ₹1,800\./.test(refer.text) && /paid directly to you via UPI/.test(refer.text) && /Unlimited referrals\. No earning limits\./.test(refer.text) && !/Google Pay/.test(refer.text), "Refer page: new intro, paid via UPI (no 'Google Pay')");
   ok(/same mobile number and email/.test(refer.text), "'forgot my code' explains: same mobile + email");
   for (const path of ["/", "/pricing/", "/faq/", "/payment/?status=failed", "/refund-policy/"]) {
     const pg = await get(path);

@@ -336,7 +336,7 @@ async function handleReferrer(request, env, ctx) {
   };
   if (p.name.length < 2) return reply(422, { ok: false, error: "Please enter your full name." });
   if (!p.phone) return reply(422, { ok: false, error: "Please enter a valid 10-digit mobile number." });
-  if (!p.upi_phone) return reply(422, { ok: false, error: "Please enter the 10-digit number linked to your Google Pay / UPI." });
+  if (!p.upi_phone) return reply(422, { ok: false, error: "Please enter the 10-digit number linked to your UPI." });
   if (!EMAIL_RE.test(p.email)) return reply(422, { ok: false, error: "Please enter a valid email address." });
 
   await ensureSchema(env);
@@ -479,14 +479,14 @@ const shareLink = (env, code) => `${(env.SITE_URL || "https://getshortlisted.in"
 async function notifyNewPartner(env, p) {
   try {
     if (!(env.SEND_EMAIL && env.NOTIFY_FROM && notifyInboxes(env).length)) return;
-    const rows = [["Name", p.name], ["Referral code", p.code], ["Mobile / WhatsApp", p.phone], ["Google Pay / UPI number", p.upi_phone], ["Email", p.email], ["Share link", shareLink(env, p.code)]];
+    const rows = [["Name", p.name], ["Referral code", p.code], ["Mobile / WhatsApp", p.phone], ["UPI number", p.upi_phone], ["Email", p.email], ["Share link", shareLink(env, p.code)]];
     const text = `New referral partner on GetShortlisted.in\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nThey earn ${Math.round(REFERRAL_RATE * 100)}% of every plan bought by people they refer.\n`;
     const html = cardHtml({
       kicker: "New referral partner",
       title: `${p.name} joined Refer & Earn`,
       rows,
       buttons: [[`https://wa.me/91${p.phone}`, "#1DA851", `WhatsApp ${p.name.split(" ")[0]}`]],
-      footer: `Code <b>${esc(p.code)}</b>. They earn ${Math.round(REFERRAL_RATE * 100)}% of every plan bought by people they refer. Pay to the Google Pay / UPI number above after the client pays.`,
+      footer: `Code <b>${esc(p.code)}</b>. They earn ${Math.round(REFERRAL_RATE * 100)}% of every plan bought by people they refer. Pay to the UPI number above after the client pays.`,
     });
     await sendToInboxes(env, (to) => buildMime({
       from: `GetShortlisted Referrals <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to, replyTo: p.email,
@@ -686,7 +686,7 @@ async function notifyOwner(env, lead, leadId, resume) {
 }
 
 const FIELDS = [
-  ["Lead source", "source_label"], ["Referred by", "referrer_label"], ["Referrer Google Pay / UPI", "referrer_upi"],
+  ["Lead source", "source_label"], ["Referred by", "referrer_label"], ["Referrer UPI number", "referrer_upi"],
   ["Referral commission (20%)", "commission_label"], ["Referral discount (friend)", "discount_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
   ["Name", "name"], ["Phone / WhatsApp", "phone"], ["Email", "email"], ["Plan", "plan_label"], ["Naukri login", "naukri_login"],
   ["Resume", "resume_name"], ["Experience", "experience"], ["Target role", "target_role"], ["Message", "message"],
