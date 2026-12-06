@@ -10,6 +10,8 @@ export const RESULTS = [
     score: "High",
     total90: 10180,
     trend: "13% more recruiter actions since last week",
+    // 500%: owner confirmed on 6 Dec 2026 this customer's Naukri app shows 500% more recruiter calls. Keep their screenshot on file.
+    calls: "500%",
     days: ["19 Nov", "20 Nov", "21 Nov", "22 Nov", "23 Nov", "24 Nov", "25 Nov"],
     points: [68, 100, 55, 1, 130, 68, 116], // read off the 7-day chart; the last value (116) is shown exactly
     note: "After our Naukri profile makeover",
@@ -93,7 +95,7 @@ export function heroResult() {
     ${chart(r, "hero")}
     <figcaption>${r.note} · name hidden</figcaption>
   </div>
-  <div class="hr-float hr-f1" aria-hidden="true"><b>▲ 13%</b><span>recruiter actions<br>since last week</span></div>
-  <p class="hr-note">Recreated from the customer’s Naukri screenshot. Results vary.</p>
+  <div class="hr-float hr-f1" aria-hidden="true"><b>▲ ${r.calls}</b><span>more recruiter<br>calls</span></div>
+  <p class="hr-note">Recreated from the customer’s Naukri app. Results vary.</p>
 </figure>`;
 }

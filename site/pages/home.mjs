@@ -65,7 +65,7 @@ const body = `
       <h1>Get shortlisted on Naukri. Get recruiter calls <span class="hl">in about a week.</span></h1>
       <p class="lead">Recruiters search Naukri by keywords. If your profile doesn’t match, they never see you. We rewrite your Naukri profile and resume around what recruiters search, or run your whole job search for you.</p>
       <div class="hero-ctas">
-        <a class="btn btn-gold btn-lg btn-shine btn-pulse" href="#get-started">Get Shortlisted</a>
+        <a class="btn btn-gold btn-lg btn-shine btn-pulse btn-call" href="#get-started"><span class="call-ic" aria-hidden="true">${ICON.phone}</span>Get Shortlisted</a>
         <a class="btn btn-outline btn-lg" href="#plans">See plans · from ${inr(MAKEOVER.price)}</a>
       </div>
       <ul class="pills">

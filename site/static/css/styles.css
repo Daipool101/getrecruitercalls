@@ -1165,3 +1165,14 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 }
 @media (max-width: 400px) { .hr-card { padding: 18px 16px 14px; } .hr-f1 { padding: 8px 11px; } }
 @media (prefers-reduced-motion: reduce) { .hr-card .rc-line { animation: none; stroke-dashoffset: 0; } .hr-float, .hr-live i { animation: none; } }
+
+/* Hero "Get Shortlisted": ringing phone icon (6 Dec 2026) */
+.btn-call { gap: .6em; padding-left: 1.1em; }
+.call-ic { position: relative; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.2); flex: none; }
+.call-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; transform-origin: 50% 50%; animation: callRing 2.4s ease-in-out infinite; }
+.call-ic::before, .call-ic::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); animation: callWave 2.4s ease-out infinite; pointer-events: none; }
+.call-ic::after { animation-delay: .5s; }
+@keyframes callRing { 0%, 55%, 100% { transform: rotate(0); } 60% { transform: rotate(-16deg); } 65% { transform: rotate(14deg); } 70% { transform: rotate(-12deg); } 75% { transform: rotate(10deg); } 80% { transform: rotate(-6deg); } 85% { transform: rotate(0); } }
+@keyframes callWave { 0%, 50% { transform: scale(1); opacity: 0; } 55% { opacity: .9; } 100% { transform: scale(1.7); opacity: 0; } }
+@media (max-width: 600px) { .call-ic { width: 28px; height: 28px; } }
+@media (prefers-reduced-motion: reduce) { .call-ic svg, .call-ic::before, .call-ic::after { animation: none; } }
