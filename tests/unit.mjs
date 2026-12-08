@@ -306,3 +306,17 @@ test("name + digits codes are normalised from any case; digits 0/1 are never use
   for (let i = 0; i < 3000; i++) for (const d of referralCode("Test").slice(3)) digits.add(d);
   assert.deepEqual([...digits].sort().join(""), "23456789");
 });
+
+import { ratePct, DEFAULT_RATE_PCT } from "../src/referral.js";
+test("partner rate: 30% influencer commission is 30% of the FULL price", () => {
+  assert.equal(commissionFor("makeover", 30), 1800);
+  assert.equal(commissionFor("done-for-you", 30), 2700);
+  assert.equal(commissionFor("makeover", 20), 1200);
+  assert.equal(commissionFor("makeover"), 1200);
+  assert.equal(commissionFor("unknown", 30), 0);
+});
+test("partner rate: anything invalid falls back to 20%", () => {
+  assert.equal(DEFAULT_RATE_PCT, 20);
+  for (const v of [undefined, null, "", 4, 51, 30.5, -5, NaN, Infinity]) assert.equal(ratePct(v), 20, String(v));
+  for (const v of [5, 20, 30, 50]) assert.equal(ratePct(v), v);
+});

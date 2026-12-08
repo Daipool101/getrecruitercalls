@@ -360,6 +360,8 @@
     dash.hidden = false;
     ["referred", "paid_clients"].forEach(function (k) { dash.querySelector('[data-stat="' + k + '"]').textContent = st[k] || 0; });
     ["earned_inr", "paid_out_inr"].forEach(function (k) { dash.querySelector('[data-stat="' + k + '"]').textContent = inr(st[k]); });
+    var rate = dash.querySelector("[data-stat-rate]"), pct = Number(st.rate_pct);
+    if (rate) { rate.hidden = !(pct > 0); rate.textContent = pct > 0 ? "You earn " + pct + "% of every plan your friends buy: " + inr(Math.round(5999 * pct / 100)) + " (Profile Makeover) or " + inr(Math.round(8999 * pct / 100)) + " (Done-For-You)." : ""; }
     var due = dash.querySelector("[data-stat-due]");
     due.hidden = !(st.due_inr > 0);
     due.textContent = st.due_inr > 0 ? inr(st.due_inr) + " is on its way to your UPI." : "";

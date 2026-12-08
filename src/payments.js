@@ -24,7 +24,7 @@
  *   Worker stores it (encrypted) in D1. ZOHO_REFRESH_TOKEN secret is used instead if it is set.
  *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
  */
-import { PLAN_PRICES, discountFor, commissionFor } from "./referral.js";
+import { PLAN_PRICES, discountFor, commissionFor, ratePct, MIN_RATE_PCT, MAX_RATE_PCT } from "./referral.js";
 import { readResume, migrateResumes } from "./resumes.js";
 
 export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
@@ -464,10 +464,13 @@ export function createPayments(deps) {
                       WHERE id = ?1 AND paid_at IS NULL`).bind(row.lead_id, row.amount_inr, paymentId || null, row.plan),
     ]);
     if (!(l.meta && l.meta.changes)) return; // already marked paid (return URL + webhook both arrive): do nothing twice
-    // Referral: commission becomes payable now, at 20% of the plan actually paid (never for ₹1 test payments).
-    // Owner's decision (6 Dec 2026): 20% of the FULL plan price, even when the friend got a referral discount.
-    if (!String(row.mode).endsWith("-test")) await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = ?2
-                          WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, commissionFor(row.plan)).run();
+    // Referral: commission becomes payable now (never for ₹1 test payments), at the partner's CURRENT rate (default 20%,
+    // e.g. 30% for an influencer, set on /admin/) of the FULL plan price, even when the friend got a referral discount.
+    if (!String(row.mode).endsWith("-test")) {
+      const rp = await env.DB.prepare("SELECT r.commission_pct FROM leads l JOIN referrers r ON r.id = l.referrer_id WHERE l.id = ?1").bind(row.lead_id).first();
+      await env.DB.prepare(`UPDATE leads SET commission_status = 'earned', commission_inr = ?2
+                          WHERE id = ?1 AND commission_status = 'pending'`).bind(row.lead_id, commissionFor(row.plan, rp && rp.commission_pct)).run();
+    }
     const lead = await env.DB.prepare("SELECT * FROM leads WHERE id = ?1").bind(row.lead_id).first();
     ctx.waitUntil(emailPaid(env, url, lead, row, paymentId));
   }
@@ -650,6 +653,49 @@ export function createPayments(deps) {
           a.login, a.details, a.work_done_at, a.delete_after, a.deleted_at, (a.secret_enc IS NOT NULL) AS has_password
         FROM leads l LEFT JOIN naukri_access a ON a.lead_id = l.id WHERE l.paid_at IS NOT NULL ORDER BY l.paid_at DESC LIMIT 200`).all();
       return json({ ok: true, admin: who, mode: mode(env), clients: rows.results || [] });
+    }
+    // Referral partners: list with totals, set a partner's rate (e.g. 30% for an influencer), mark their due amount as paid.
+    if (path === "/partners" && request.method === "GET") {
+      const rows = await env.DB.prepare(`SELECT r.id, r.created_at, r.code, r.name, r.phone, r.upi_phone, r.email, r.commission_pct,
+          COUNT(l.id) AS referred,
+          COALESCE(SUM(CASE WHEN l.commission_status IN ('earned','paid') THEN 1 ELSE 0 END), 0) AS paid_clients,
+          COALESCE(SUM(CASE WHEN l.commission_status = 'earned' THEN l.commission_inr ELSE 0 END), 0) AS due_inr,
+          COALESCE(SUM(CASE WHEN l.commission_status = 'paid' THEN l.commission_inr ELSE 0 END), 0) AS paid_out_inr,
+          COALESCE(SUM(CASE WHEN l.commission_status = 'pending' THEN l.commission_inr ELSE 0 END), 0) AS potential_inr
+        FROM referrers r LEFT JOIN leads l ON l.referrer_id = r.id AND l.lead_source = 'referral'
+        GROUP BY r.id ORDER BY r.id DESC LIMIT 1000`).all();
+      return json({ ok: true, min_pct: MIN_RATE_PCT, max_pct: MAX_RATE_PCT,
+        partners: (rows.results || []).map((p) => ({ ...p, commission_pct: ratePct(p.commission_pct) })) });
+    }
+    if (path === "/partner-rate" && request.method === "POST") {
+      const id = Number(input.referrer_id), pct = Number(input.pct);
+      if (!Number.isInteger(id) || id <= 0) return json({ ok: false, error: "Unknown partner." }, 422);
+      if (typeof input.pct !== "number" || !Number.isInteger(pct) || pct < MIN_RATE_PCT || pct > MAX_RATE_PCT) {
+        return json({ ok: false, error: `Rate must be a whole number from ${MIN_RATE_PCT} to ${MAX_RATE_PCT}.` }, 422);
+      }
+      const p = await env.DB.prepare("SELECT id, code, commission_pct FROM referrers WHERE id = ?1").bind(id).first();
+      if (!p) return json({ ok: false, error: "Partner not found." }, 404);
+      // New rate counts from now: friends who haven't paid yet move to it; already-earned / paid-out amounts never change.
+      const stmts = [env.DB.prepare("UPDATE referrers SET commission_pct = ?2 WHERE id = ?1").bind(id, pct)];
+      for (const plan of Object.keys(PLAN_PRICES)) {
+        stmts.push(env.DB.prepare(`UPDATE leads SET commission_inr = ?3 WHERE referrer_id = ?1 AND lead_source = 'referral'
+          AND commission_status = 'pending' AND plan = ?2`).bind(id, plan, commissionFor(plan, pct)));
+      }
+      const res = await env.DB.batch(stmts);
+      const moved = res.slice(1).reduce((n, r) => n + ((r.meta && r.meta.changes) || 0), 0);
+      console.log(`partner rate: ${p.code} ${ratePct(p.commission_pct)}% -> ${pct}% by ${who} (${moved} unpaid referrals updated)`);
+      return json({ ok: true, referrer_id: id, pct, pending_updated: moved });
+    }
+    if (path === "/partner-paid" && request.method === "POST") {
+      const id = Number(input.referrer_id);
+      if (!Number.isInteger(id) || id <= 0) return json({ ok: false, error: "Unknown partner." }, 422);
+      // One statement: exactly the rows marked here are counted (a friend paying at the same moment stays "earned").
+      const r = await env.DB.prepare(`UPDATE leads SET commission_status = 'paid' WHERE referrer_id = ?1 AND lead_source = 'referral'
+        AND commission_status = 'earned' RETURNING commission_inr`).bind(id).all();
+      const paid = (r.results || []).reduce((n, x) => n + (Number(x.commission_inr) || 0), 0);
+      if (!(r.results || []).length) return json({ ok: false, error: "Nothing due for this partner." }, 409);
+      console.log(`partner paid out: referrer ${id} ₹${paid} (${r.results.length} referrals) by ${who}`);
+      return json({ ok: true, referrer_id: id, paid_inr: paid, referrals: r.results.length });
     }
     if (path === "/reveal" && request.method === "POST") {
       const { lead_id } = input;

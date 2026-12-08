@@ -7,11 +7,19 @@
  *    (AKA7362), then 5. Names shorter than 3 letters borrow from the surname; non-Latin names get random letters.
  *  - All older codes keep working: name codes (AKASH, AKASH2) and the random codes used on 2-3 Dec (K7M2Q).
  *  - A lead can type a code OR the partner's full name. We match code first, then exact full name.
- *  - Commission = 20% of the plan price, payable only after the referred client pays.
+ *  - Commission = the partner's rate (default 20%, owner can set e.g. 30% for an influencer on /admin/) of the FULL
+ *    plan price, payable only after the referred client pays.
  *  - A partner cannot earn on their own lead (same mobile number) → "self-referral".
  */
 
 export const REFERRAL_RATE = 0.2;
+// Per-partner commission rate in whole percent (referrers.commission_pct). Default 20; the owner may set 5-50 on /admin/.
+export const DEFAULT_RATE_PCT = 20, MIN_RATE_PCT = 5, MAX_RATE_PCT = 50;
+/** A partner's rate in %: a stored whole number in range, otherwise the default 20. */
+export function ratePct(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= MIN_RATE_PCT && n <= MAX_RATE_PCT ? n : DEFAULT_RATE_PCT;
+}
 // Keep in sync with site/config.mjs → PLANS.
 export const PLAN_PRICES = { makeover: 5999, "done-for-you": 8999 };
 // Friend's discount when a VERIFIED referral is used (owner's decision 6 Dec 2026). Keep in sync with site/config.mjs.
@@ -117,10 +125,10 @@ export function cleanReferralInput(s) {
   return String(s || "").replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
-/** 20% of the plan price (whole rupees), 0 for unknown plans. */
-export function commissionFor(plan) {
+/** The partner's % of the FULL plan price (whole rupees), 0 for unknown plans. 20% → ₹1,200 / ₹1,800; 30% → ₹1,800 / ₹2,700. */
+export function commissionFor(plan, pct = DEFAULT_RATE_PCT) {
   const price = PLAN_PRICES[plan];
-  return price ? Math.round(price * REFERRAL_RATE) : 0;
+  return price ? Math.round((price * ratePct(pct)) / 100) : 0;
 }
 
 export const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
@@ -157,5 +165,5 @@ export function classifyReferral({ input, byCode = null, byName = [], sameBaseCo
   if (leadLocal && localMobile(referrer.phone) === leadLocal) {
     return { source: SOURCE.SELF, referrer, note: "Partner referred themselves, no commission.", commission: 0 };
   }
-  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan), discount: discountFor(plan) };
+  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan, referrer.commission_pct), discount: discountFor(plan) };
 }

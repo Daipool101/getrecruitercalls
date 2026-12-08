@@ -125,6 +125,14 @@ const admin = {
   </div>
   <p class="form-status err" data-admin-error hidden></p>
   <div class="admin-list" data-admin-list></div>
+
+  <div class="admin-head admin-partners-head" id="partners">
+    <h2>Referral partners</h2>
+    <p class="admin-meta" data-partners-meta>Loading…</p>
+  </div>
+  <p class="note-small">Everyone earns 20% by default. To give someone a different rate (e.g. 30% for an influencer), change the number and press <b>Save rate</b>. The new rate counts from now: friends who haven’t paid yet move to it; amounts already earned or paid out never change. After you send a partner their money on UPI, press <b>Mark as paid</b>.</p>
+  <input class="admin-search" type="search" placeholder="Search name, code or mobile" aria-label="Search partners" data-partners-search>
+  <div class="admin-list" data-partners-list></div>
 </div></section>`,
 };
 

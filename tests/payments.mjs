@@ -418,6 +418,95 @@ console.log("Resume size");
   ok(smallMail && /filename="big-cv\.pdf"/.test(smallMail.raw) && !/SAVE IT FROM THIS EMAIL/.test(smallMail.raw), "1 MB lead email: resume attached, no warning");
 }
 
+// ---------- 11d. Partner rate (influencer 30%, 9 Dec 2026) ----------
+console.log("Partner rate (influencer 30%)");
+{
+  const signUp = async (name) => {
+    const ph = phone(), email = name.toLowerCase().replace(/\s+/g, ".") + "@example.com";
+    const j = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ name, phone: ph, upi_phone: ph, email, upi_same: "on" }) })).json();
+    return { ...j, phone: ph, email };
+  };
+  const leadRow = (id) => sqlLocal("SELECT commission_inr, commission_status, paid_amount FROM leads WHERE id = " + Number(id))[0] || {};
+  const partnerRow = async (code) => ((await admin("partners")).partners || []).find((x) => x.code === code);
+  const setRate = (id, pct) => admin("partner-rate", { referrer_id: id, pct });
+  const statsOf = async (who) => (await fetch(BASE + "/api/referrer/stats", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN }, body: JSON.stringify({ phone: who.phone, email: who.email }) })).json();
+
+  const inf = await signUp("Influ Encer");
+  const other = await signUp("Normal Partner");
+  ok(inf.ok && /^[A-Z]+[2-9]{3,5}$/.test(inf.code) && other.ok, "influencer signs up like everyone else and gets a normal code (" + inf.code + ")");
+  let p = await partnerRow(inf.code);
+  ok(p && p.commission_pct === 20 && p.referred === 0, "admin partner list: new partner shows 20% by default");
+
+  const early = await newLead({ name: "Early Paid", referral: inf.code, plan: "makeover", email: "early.paid@example.com" });
+  await payThrough(early.pay_url, "success");
+  ok(leadRow(early.id).commission_status === "earned" && leadRow(early.id).commission_inr === 1200, "before the change: paid friend earns the partner 20% = ₹1,200");
+  const waiting = await newLead({ name: "Waiting Friend", referral: inf.code, plan: "done-for-you", email: "waiting.friend@example.com" });
+  ok(leadRow(waiting.id).commission_status === "pending" && leadRow(waiting.id).commission_inr === 1800, "before the change: unpaid friend shows ₹1,800 (20%) waiting");
+
+  const set30 = await setRate(p.id, 30);
+  ok(set30.ok && set30.pct === 30 && set30.pending_updated === 1, "admin sets the influencer to 30% (1 unpaid referral moved to the new rate)");
+  ok(leadRow(early.id).commission_inr === 1200 && leadRow(early.id).commission_status === "earned", "already-earned ₹1,200 does NOT change");
+  ok(leadRow(waiting.id).commission_inr === 2700 && leadRow(waiting.id).commission_status === "pending", "unpaid friend now shows ₹2,700 (30% of ₹8,999)");
+  ok(waiting.pay.amount === 8699 && waiting.discount === 300, "friend's discount is the usual ₹300 (pays ₹8,699)");
+  await payThrough(waiting.pay_url, "success");
+  ok(leadRow(waiting.id).commission_status === "earned" && leadRow(waiting.id).commission_inr === 2700 && leadRow(waiting.id).paid_amount === 8699, "friend pays ₹8,699 → influencer earns ₹2,700 (30% of FULL price)");
+
+  const tAfter = Date.now() - 500;
+  const after = await newLead({ name: "After Change", referral: inf.code, plan: "makeover", email: "after.change@example.com" });
+  ok(after.pay.amount === 5799 && after.discount === 200 && leadRow(after.id).commission_inr === 1800, "new friend after the change: still ₹200 off (pays ₹5,799), influencer will earn ₹1,800");
+  await new Promise((r) => setTimeout(r, 1500));
+  const leadMail = emailsSince(tAfter).find((m) => m.subject.includes("After Change"));
+  ok(leadMail && /₹1,800 \(30% partner\)/.test(leadMail.raw), "lead email shows the commission as ₹1,800 (30% partner)");
+  await payThrough(after.pay_url, "success");
+  ok(leadRow(after.id).commission_inr === 1800 && leadRow(after.id).commission_status === "earned", "after paying: ₹1,800 earned");
+
+  const byName = await newLead({ name: "Name Typer", referral: "Influ Encer", plan: "done-for-you", email: "name.typer@example.com" });
+  ok(byName.source === "referral" && leadRow(byName.id).commission_inr === 2700, "friend types the influencer's full name: still 30% (₹2,700 waiting)");
+  const self = await newLead({ name: "Influ Encer", phone: inf.phone, referral: inf.code, plan: "makeover", email: "influ.self@example.com" });
+  ok(self.source === "self-referral" && !leadRow(self.id).commission_inr && self.pay.amount === 5999, "influencer using their own code: no commission, no discount");
+
+  const otherLead = await newLead({ name: "Other Friend", referral: other.code, plan: "done-for-you", email: "other.friend@example.com" });
+  ok(leadRow(otherLead.id).commission_inr === 1800, "a different partner is untouched: still 20% (₹1,800)");
+  ok((await partnerRow(other.code)).commission_pct === 20, "the other partner still shows 20% in admin");
+
+  const st = await statsOf(inf);
+  ok(st.ok && st.rate_pct === 30 && st.stats.rate_pct === 30, "influencer's own dashboard says 30%");
+  ok(st.stats.earned_inr === 5700 && st.stats.paid_clients === 3 && st.stats.potential_inr === 2700, "influencer's dashboard: earned ₹5,700 (1,200 + 2,700 + 1,800), ₹2,700 still waiting");
+  ok((await statsOf(other)).stats.rate_pct === 20, "other partner's dashboard says 20%");
+  p = await partnerRow(inf.code);
+  ok(p.commission_pct === 30 && p.due_inr === 5700 && p.paid_clients === 3 && p.referred === 4 && p.potential_inr === 2700, "admin partner list matches: 30%, 4 referred, 3 paid, ₹5,700 due");
+
+  for (const [bad, why] of [[4, "below 5"], [51, "above 50"], [30.5, "decimal"], ["30", "text"], [null, "empty"], [-30, "negative"], [1e9, "huge"], [undefined, "missing"]]) {
+    const r = await setRate(p.id, bad);
+    ok(!r.ok, "rate " + JSON.stringify(bad) + " (" + why + ") is refused");
+  }
+  ok((await partnerRow(inf.code)).commission_pct === 30, "refused attempts left the rate at 30%");
+  ok(!(await setRate(999999, 30)).ok, "unknown partner id is refused");
+  ok(!(await setRate("abc", 30)).ok && !(await setRate(0, 30)).ok, "invalid partner id is refused");
+  const csrf = await get("/api/admin/partner-rate", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: JSON.stringify({ referrer_id: p.id, pct: 50 }) });
+  ok(csrf.status === 403, "rate change from another website is blocked (" + csrf.status + ")");
+  const plain = await get("/api/admin/partner-rate", { method: "POST", headers: { "Content-Type": "text/plain", Origin: ORIGIN }, body: JSON.stringify({ referrer_id: p.id, pct: 50 }) });
+  ok(plain.status >= 400 && (await partnerRow(inf.code)).commission_pct === 30, "rate change sent as plain text is blocked (" + plain.status + "), rate unchanged");
+  const getRate = await get("/api/admin/partner-rate");
+  ok(getRate.status >= 400, "opening the rate address directly changes nothing (" + getRate.status + ")");
+
+  const paid = await admin("partner-paid", { referrer_id: p.id });
+  ok(paid.ok && paid.paid_inr === 5700 && paid.referrals === 3, "mark as paid: ₹5,700 for 3 referrals");
+  p = await partnerRow(inf.code);
+  ok(p.due_inr === 0 && p.paid_out_inr === 5700 && p.potential_inr === 2700, "after marking: due ₹0, paid out ₹5,700, ₹2,700 still waiting");
+  const again = await admin("partner-paid", { referrer_id: p.id });
+  ok(!again.ok && /Nothing due/.test(again.error || ""), "marking paid twice is refused (nothing due)");
+  ok((await statsOf(inf)).stats.paid_out_inr === 5700, "influencer's dashboard shows ₹5,700 paid to them");
+  ok(!(await admin("partner-paid", { referrer_id: "abc" })).ok, "mark-paid with a bad id is refused");
+
+  const back = await setRate(p.id, 20);
+  ok(back.ok && back.pending_updated === 1 && leadRow(byName.id).commission_inr === 1800, "rate back to 20%: the unpaid ₹2,700 becomes ₹1,800");
+  ok(leadRow(waiting.id).commission_inr === 2700 && leadRow(waiting.id).commission_status === "paid", "paid-out ₹2,700 stays exactly as it was");
+  ok((await setRate(p.id, 50)).ok && (await setRate(p.id, 5)).ok && leadRow(byName.id).commission_inr === 450, "limits 50% and 5% are accepted (5% of ₹8,999 = ₹450)");
+  await setRate(p.id, 20);
+}
+
 // ---------- 12. Misc ----------
 console.log("Misc");
 ok(loc(await get("/api/pay?l=1&s=" + "0".repeat(32))).includes("status=invalid"), "pay link with a wrong token → invalid");

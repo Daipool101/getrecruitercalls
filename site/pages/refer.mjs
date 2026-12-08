@@ -111,6 +111,7 @@ export default {
         <p class="form-sub" data-ref-existing hidden>This mobile number already has a code (one code per mobile number). Here it is.</p>
         <div class="ref-dash" data-ref-dash hidden>
           <h3>Your referrals</h3>
+          <p class="ref-rate" data-stat-rate hidden></p>
           <div class="ref-stats">
             <div><b data-stat="referred">0</b><span>Friends referred</span></div>
             <div><b data-stat="paid_clients">0</b><span>Became paying clients</span></div>

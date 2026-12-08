@@ -115,5 +115,60 @@
       post(act, { lead_id: id }).then(load);
     });
     load();
+
+    // Referral partners: rate (default 20%, e.g. 30% for an influencer) + "mark as paid".
+    var plist = $("[data-partners-list]"), pmeta = $("[data-partners-meta]"), psearch = $("[data-partners-search]"), partners = [], limits = { min: 5, max: 50 };
+    var rupees = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
+    var renderPartners = function () {
+      var q = (psearch.value || "").trim().toLowerCase();
+      var rows = partners.filter(function (p) { return !q || [p.name, p.code, p.phone, p.upi_phone].join(" ").toLowerCase().indexOf(q) >= 0; });
+      plist.innerHTML = rows.map(function (p) {
+        var special = Number(p.commission_pct) !== 20;
+        return '<div class="card admin-card partner-card"><h3>' + esc(p.name) + ' <small>' + esc(p.code) + '</small> <span class="rate-badge' + (special ? " rate-special" : "") + '">' + esc(p.commission_pct) + '%</span></h3>' +
+          "<p>📞 " + esc(p.phone) + " · UPI " + esc(p.upi_phone) + " · ✉️ " + esc(p.email) + " · joined " + esc(String(p.created_at || "").slice(0, 10)) + "</p>" +
+          "<p>Referred <b>" + esc(p.referred) + "</b> · Paid <b>" + esc(p.paid_clients) + "</b> · <b>Due now " + rupees(p.due_inr) + "</b> · Paid out " + rupees(p.paid_out_inr) + " · Waiting (not paid yet) " + rupees(p.potential_inr) + "</p>" +
+          '<p class="admin-actions"><label class="rate-field">Rate <input type="number" inputmode="numeric" min="' + limits.min + '" max="' + limits.max + '" step="1" value="' + esc(p.commission_pct) + '" data-rate="' + p.id + '"> %</label>' +
+          '<button class="btn btn-sm btn-dark" data-pact="rate" data-id="' + p.id + '">Save rate</button>' +
+          (Number(p.due_inr) > 0 ? '<button class="btn btn-sm btn-outline" data-pact="paid" data-id="' + p.id + '" data-due="' + esc(p.due_inr) + '" data-name="' + esc(p.name) + '">Mark ' + rupees(p.due_inr) + " as paid</button>" : "") +
+          '</p><p class="note-small" data-pmsg="' + p.id + '" role="status"></p></div>';
+      }).join("") || (partners.length ? "<p>No partner matches your search.</p>" : "<p>No referral partners yet.</p>");
+    };
+    var loadPartners = function () {
+      getJSON("/api/admin/partners").then(function (j) {
+        if (!j.ok) { pmeta.textContent = j.error || "Could not load partners."; return; }
+        partners = j.partners || []; limits = { min: j.min_pct || 5, max: j.max_pct || 50 };
+        var special = partners.filter(function (p) { return Number(p.commission_pct) !== 20; }).length;
+        pmeta.textContent = partners.length + " partner(s)" + (special ? " · " + special + " on a special rate" : "");
+        renderPartners();
+      }).catch(function () { pmeta.textContent = "Network error."; });
+    };
+    if (plist) {
+      psearch.addEventListener("input", renderPartners);
+      plist.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-pact]"); if (!b) return;
+        var id = Number(b.getAttribute("data-id")), msg = plist.querySelector('[data-pmsg="' + id + '"]');
+        var say = function (t, bad) { msg.textContent = t; msg.style.color = bad ? "#B42318" : "#1A7F4B"; };
+        if (b.getAttribute("data-pact") === "rate") {
+          var raw = plist.querySelector('[data-rate="' + id + '"]').value.trim(), pct = Number(raw);
+          if (!/^\d+$/.test(raw) || pct < limits.min || pct > limits.max) return say("Enter a whole number from " + limits.min + " to " + limits.max + ".", true);
+          b.disabled = true;
+          return post("partner-rate", { referrer_id: id, pct: pct }).then(function (j) {
+            b.disabled = false;
+            if (!j.ok) return say(j.error || "Could not save.", true);
+            loadPartners();
+            setTimeout(function () { var m = plist.querySelector('[data-pmsg="' + id + '"]'); if (m) { m.textContent = "Saved: " + pct + "% from now" + (j.pending_updated ? " (" + j.pending_updated + " unpaid referral(s) updated)" : "") + "."; m.style.color = "#1A7F4B"; } }, 400);
+          }).catch(function () { b.disabled = false; say("Network error.", true); });
+        }
+        if (b.getAttribute("data-pact") === "paid") {
+          if (!confirm("Have you sent " + rupees(b.getAttribute("data-due")) + " to " + b.getAttribute("data-name") + " on UPI? This marks it as paid.")) return;
+          b.disabled = true;
+          return post("partner-paid", { referrer_id: id }).then(function (j) {
+            if (!j.ok) { b.disabled = false; return say(j.error || "Could not save.", true); }
+            loadPartners();
+          }).catch(function () { b.disabled = false; say("Network error.", true); });
+        }
+      });
+      loadPartners();
+    }
   }
 })();

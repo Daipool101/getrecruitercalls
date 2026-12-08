@@ -21,7 +21,7 @@
  */
 import { EmailMessage } from "cloudflare:email";
 import {
-  SOURCE, SOURCE_LABEL, REFERRAL_RATE, REFERRAL_DISCOUNT, PLAN_PRICES, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr,
+  SOURCE, SOURCE_LABEL, REFERRAL_RATE, REFERRAL_DISCOUNT, PLAN_PRICES, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr, ratePct,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
 import { storeResume, migrateResumes } from "./resumes.js";
@@ -259,13 +259,13 @@ async function resolveReferral(env, lead) {
     try {
       const code = normalizeCode(input);
       if (code) {
-        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone FROM referrers WHERE code = ?1").bind(code).first();
+        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct FROM referrers WHERE code = ?1").bind(code).first();
         const base = code.replace(/\d+$/, "");
         const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrers WHERE code_base = ?1").bind(base).first();
         sameBaseCount = row ? row.n : 0;
       }
       if (!byCode) {
-        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
+        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
         byName = (r && r.results) || [];
       }
     } catch (err) {
@@ -280,6 +280,7 @@ async function resolveReferral(env, lead) {
     referrer: c.referrer,
     referral_note: c.note,
     commission_inr: c.commission,
+    commission_pct: c.source === SOURCE.REFERRAL && c.referrer ? ratePct(c.referrer.commission_pct) : 0, // for the lead email label
     discount_inr: c.discount || 0, // friend's referral discount (verified referrals only)
   };
 }
@@ -447,11 +448,11 @@ async function handlePartnerStats(request, env) {
   const email = clean(data.email, MAX.email).toLowerCase();
   if (!phone || !EMAIL_RE.test(email)) return json({ ok: false, error: "Enter the mobile number and email you joined with." }, 422);
   await ensureSchema(env);
-  const r = await env.DB.prepare("SELECT id, code, name, email FROM referrers WHERE phone = ?1").bind(phone).first();
+  const r = await env.DB.prepare("SELECT id, code, name, email, commission_pct FROM referrers WHERE phone = ?1").bind(phone).first();
   if (!r || String(r.email).toLowerCase() !== email) {
     return json({ ok: false, error: "No partner found with this mobile and email. Check both, or join below." }, 404);
   }
-  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), stats: await partnerStats(env, r.id) });
+  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), rate_pct: ratePct(r.commission_pct), stats: { ...(await partnerStats(env, r.id)), rate_pct: ratePct(r.commission_pct) } });
 }
 
 // All inboxes that get lead / partner emails: NOTIFY_TO plus NOTIFY_CC (both may be comma-separated), de-duplicated.
@@ -540,7 +541,7 @@ async function ensureSchema(env) {
   try {
     await env.DB.batch([
       env.DB.prepare("SELECT phone_local, commission_status, discount_inr FROM leads LIMIT 1"),
-      env.DB.prepare("SELECT id FROM referrers LIMIT 1"),
+      env.DB.prepare("SELECT id, commission_pct FROM referrers LIMIT 1"),
     ]);
     schemaReady = true;
     return;
@@ -576,6 +577,8 @@ async function ensureSchema(env) {
                        "discount_inr INTEGER DEFAULT 0"]) {
       try { await env.DB.prepare(`ALTER TABLE leads ADD COLUMN ${col}`).run(); } catch {}
     }
+    // Per-partner commission rate (migrations/0007, 9 Dec 2026). Default 20; owner sets e.g. 30 for an influencer on /admin/.
+    try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN commission_pct INTEGER NOT NULL DEFAULT 20").run(); } catch {}
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone_local, created_at)").run();
     schemaReady = true;
   } catch (err) {
@@ -687,7 +690,7 @@ async function notifyOwner(env, lead, leadId, resume) {
 
 const FIELDS = [
   ["Lead source", "source_label"], ["Referred by", "referrer_label"], ["Referrer UPI number", "referrer_upi"],
-  ["Referral commission (20%)", "commission_label"], ["Referral discount (friend)", "discount_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
+  ["Referral commission", "commission_label"], ["Referral discount (friend)", "discount_label"], ["Referral note", "referral_note"], ["Referral typed by client", "referral_typed"],
   ["Name", "name"], ["Phone / WhatsApp", "phone"], ["Email", "email"], ["Plan", "plan_label"], ["Naukri login", "naukri_login"],
   ["Resume", "resume_name"], ["Experience", "experience"], ["Target role", "target_role"], ["Message", "message"],
   ["Submitted from", "source_page"], ["UTM source", "utm_source"], ["UTM medium", "utm_medium"], ["UTM campaign", "utm_campaign"],
@@ -704,7 +707,7 @@ const withLabels = (lead) => {
     source_label: SOURCE_LABEL[lead.lead_source] || "Organic",
     referrer_label: r ? `${r.name} · code ${r.code} · ${r.phone}` : "",
     referrer_upi: r && lead.lead_source === SOURCE.REFERRAL ? r.upi_phone : "",
-    commission_label: lead.commission_inr ? `${inr(lead.commission_inr)}, pay after this client pays` : "",
+    commission_label: lead.commission_inr ? `${inr(lead.commission_inr)} (${lead.commission_pct || 20}% partner), pay after this client pays` : "",
     discount_label: lead.discount_inr ? `${inr(lead.discount_inr)} off: client pays ${inr((PLAN_PRICES[lead.plan] || 0) - lead.discount_inr)} instead of ${inr(PLAN_PRICES[lead.plan] || 0)}` : "",
     referral_typed: lead.lead_source === SOURCE.UNVERIFIED ? lead.referral_input : "",
   };
