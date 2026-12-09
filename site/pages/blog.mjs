@@ -806,7 +806,120 @@ const updateTime = article({
   ],
 });
 
-const posts = [getShortlisted, notGettingCalls, summaryExamples, keySkills, updateTime, paidServices, profileTips, aiPrompts, headlineExamples, atsResume];
+/* ------------------------------------------------------------------ */
+/* Weekly guides (from 9 Dec 2026)                                      */
+/* ------------------------------------------------------------------ */
+
+const DATE3 = { published: "2026-12-09", shown: "9 Dec 2026" };
+
+const interviewCalls = article({
+  ...DATE3,
+  path: "/blog/how-to-get-interview-calls-from-naukri/",
+  title: "How to Get Interview Calls from Naukri (2026 Guide)",
+  h1: "How to Get Interview Calls from Naukri: Freshers & Experienced (2026)",
+  description:
+    "Step-by-step plan to get more interview calls from Naukri: a searchable profile, smart applying, the right filters, and tips for freshers and experienced.",
+  keywords: "how to get interview calls from naukri, how to get calls from naukri, how to get calls from naukri for freshers, how to get calls from naukri for experienced, naukri interview calls, get more recruiter calls",
+  tag: "Naukri guide",
+  readMins: 9,
+  intro: "Interview calls from Naukri come from two places: recruiters who find you in search, and jobs you apply to. Most people only work on the second. Here’s a simple plan that works on both, with separate tips for freshers and experienced candidates.",
+  tldr: `<p>To get interview calls from Naukri, <strong>pick one target role</strong>, make your <strong>headline, key skills and summary</strong> use the same words recruiters search for, keep <strong>salary, location and notice period</strong> realistic, <strong>apply within 1-2 days</strong> of a job being posted, and <strong>answer every call and message the same day</strong>. Freshers should lead with projects, internships and skills. Experienced candidates should lead with a market job title, numbers and a clear notice period.</p>`,
+  content: `
+<h2>Where Naukri interview calls actually come from</h2>
+<p>Every call you get from Naukri starts in one of two ways. Knowing which one is weak for you tells you what to fix first.</p>
+<table>
+  <thead><tr><th></th><th>Recruiter finds you</th><th>You apply to a job</th></tr></thead>
+  <tbody>
+    <tr><td><b>How it works</b></td><td>A recruiter searches Naukri’s candidate database with keywords and filters, then calls the profiles that match.</td><td>You apply to a posted job. The recruiter shortlists from everyone who applied.</td></tr>
+    <tr><td><b>What decides it</b></td><td>Headline, key skills, job titles, summary, how recently you were active, salary/location/notice filters.</td><td>How well your profile and resume match that job, and how early you applied.</td></tr>
+    <tr><td><b>Sign it’s weak</b></td><td>Few “search appearances” or “recruiter actions” in your Naukri profile performance.</td><td>Many applications, almost no replies.</td></tr>
+  </tbody>
+</table>
+<p>The good news: the same fixes help both. A profile that matches recruiter searches also looks right when a recruiter opens your application.</p>
+
+<h2>Step 1: Choose one target role</h2>
+<p>Recruiters search for one role at a time, like “Data Analyst” or “Inside Sales Executive”. A profile that tries to be “Data Analyst / Business Analyst / MIS / Operations” matches none of those searches strongly.</p>
+<p><strong>Do this:</strong> pick the single role you are most likely to get hired for in the next 60 days. Use that exact market title everywhere: headline, current designation (where honest), summary and desired role. You can apply to nearby roles too, but your profile should clearly say one thing.</p>
+
+<h2>Step 2: Make your profile show up in recruiter searches</h2>
+<ul>
+  <li><b>Resume headline:</b> role + years + 4-6 core skills + city or availability. Avoid lines like “Seeking a challenging opportunity”. See <a href="/blog/naukri-resume-headline-examples/">30+ headline examples</a>.</li>
+  <li><b>Key skills:</b> open 10-15 real job posts for your role, note the skills that repeat, and add the ones you genuinely have in the same words. More on this in our <a href="/blog/naukri-key-skills/">key skills guide</a>.</li>
+  <li><b>Profile summary:</b> 4-6 lines with your role, years, domain, tools and 2-3 results with numbers. See <a href="/blog/naukri-profile-summary-examples/">summary examples</a>.</li>
+  <li><b>Every section filled:</b> employment, education, projects, IT skills, certifications and career profile. Empty sections are lost keywords.</li>
+  <li><b>Resume that reads cleanly:</b> single column, standard headings, no tables or text inside images. See our <a href="/blog/ats-friendly-resume-format/">ATS-friendly resume format</a>.</li>
+</ul>
+
+<h2>Step 3: Don’t let filters hide you</h2>
+<p>Recruiters narrow results with filters before they read a single profile. If one of these is off, you simply don’t appear.</p>
+<ul>
+  <li><b>Expected salary:</b> realistic for your role and years. A number far above the market removes you from many searches.</li>
+  <li><b>Preferred locations:</b> add every city you would truly move to, not just one.</li>
+  <li><b>Notice period:</b> keep it accurate. If you are serving notice, say so and add your last working day.</li>
+  <li><b>Experience:</b> years and months must match your employment dates.</li>
+</ul>
+
+<h2>Step 4: Apply smarter, not more</h2>
+<ul>
+  <li><b>Apply early.</b> Jobs posted in the last 1-2 days get far more attention than ones posted weeks ago, when hundreds may have applied already. Turn on job alerts for your role.</li>
+  <li><b>Apply only where you match most of the requirements.</b> Five good applications a day beat fifty random ones, and random applications can make your profile look unfocused.</li>
+  <li><b>Answer screening questions fully.</b> Many recruiters filter applicants by these answers first.</li>
+  <li><b>Use the recruiter’s words.</b> If a job post says “stakeholder management” and you have done it, make sure that phrase is somewhere on your profile.</li>
+</ul>
+
+<h2>Step 5: Be easy to reach</h2>
+<p>Many calls are lost after the recruiter has already chosen you.</p>
+<ul>
+  <li>Keep your mobile number and email verified and current.</li>
+  <li>Pick up unknown numbers during working hours (roughly 10 am to 6 pm) while you are job hunting.</li>
+  <li>Call back missed calls and reply to Naukri messages and emails the same day.</li>
+  <li>Log in and make a small genuine update on most weekdays. See <a href="/blog/best-time-to-update-naukri-profile/">the best time to update your profile</a>.</li>
+</ul>
+
+<h2>Extra tips for freshers</h2>
+<ul>
+  <li><b>Lead with proof, not adjectives.</b> Projects, internships, certifications and skills you can show matter more than “hardworking and quick learner”.</li>
+  <li><b>Say “Fresher” plus your batch year and target role</b> in the headline, e.g. “B.Com 2026 Fresher | Accounts Executive | Tally, GST, Advanced Excel | Pune”.</li>
+  <li><b>Describe each project like a job:</b> what you built, the tools you used and the result.</li>
+  <li><b>Be flexible on city and role level.</b> Freshers who add 3-4 cities and entry-level titles (trainee, associate, executive) appear in many more searches.</li>
+  <li><b>Apply to jobs marked 0-1 or 0-2 years.</b> Skip jobs asking for 3+ years. They rarely call freshers.</li>
+</ul>
+
+<h2>Extra tips for experienced candidates</h2>
+<ul>
+  <li><b>Use the market title for your work,</b> not only your company’s internal one (e.g. “Business Analyst” rather than “Associate II”).</li>
+  <li><b>Put numbers in every role:</b> revenue handled, team size, tickets closed, cost saved, time reduced.</li>
+  <li><b>Show the seniority recruiters search for:</b> “team lead”, “stakeholder management”, “client handling”, “end-to-end delivery”, where true.</li>
+  <li><b>Be clear about notice period.</b> Immediate joiners and people already serving notice usually get called first. If you have 60-90 days, mention whether it can be bought out.</li>
+  <li><b>Keep one role family.</b> If you are switching careers, make the new role clear in your headline and summary, backed by projects or certifications.</li>
+</ul>
+
+<h2>Stay safe: real recruiters never ask for money</h2>
+<p>As your profile becomes more visible, you may also get fake “job offer” calls. A genuine recruiter or company will not ask you to pay for an interview, a job, training or a “registration fee”. Check the company’s official website, never share OTPs or bank details, and report suspicious recruiters on Naukri.</p>
+
+<h2>Your 2-week plan</h2>
+<table>
+  <thead><tr><th>When</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>Day 1</td><td>Pick one target role. Collect 10-15 job posts for it.</td></tr>
+    <tr><td>Day 2-3</td><td>Rewrite headline, key skills and summary using those posts. Fill every section.</td></tr>
+    <tr><td>Day 4</td><td>Fix salary, locations, notice period. Upload a clean, single-column resume.</td></tr>
+    <tr><td>Day 5-14</td><td>Each weekday: small genuine update, reply to all messages, apply to 3-5 fresh, well-matched jobs.</td></tr>
+    <tr><td>Day 14</td><td>Compare your profile performance (search appearances, recruiter actions) with day 1.</td></tr>
+  </tbody>
+</table>
+<p>If the numbers haven’t moved after two weeks, the profile itself is usually still the problem. Read <a href="/blog/not-getting-calls-from-naukri/">9 reasons you’re not getting calls from Naukri</a>, or let us do it for you with a <a href="/naukri-profile-optimization/">Naukri profile makeover</a>. If you don’t have time to apply every day, our <a href="/naukri-job-application-service/">Done-For-You plan</a> also applies to relevant jobs for you for a month.</p>
+`,
+  faqs: [
+    { q: "How can I get interview calls from Naukri quickly?", a: "<p>Match your headline, key skills and summary to one target role using the words from real job posts, keep salary, location and notice period realistic, apply within 1-2 days of a job being posted, and reply to every recruiter the same day.</p>" },
+    { q: "How can a fresher get calls from Naukri?", a: "<p>Put “Fresher”, your batch year and one target role in your headline, describe projects and internships with tools and results, add several cities you would move to, and apply to jobs asking for 0-1 or 0-2 years.</p>" },
+    { q: "Why do I get calls from Naukri for the wrong jobs?", a: "<p>Your profile probably mixes several roles, or your key skills match a different role than the one you want. Choose one target role and use its exact title and skills everywhere on your profile.</p>" },
+    { q: "How many jobs should I apply to on Naukri per day?", a: "<p>Quality matters more than quantity. Three to five well-matched jobs posted in the last day or two usually bring more calls than dozens of random applications.</p>" },
+    { q: "Does Naukri charge money for interview calls?", a: "<p>Applying to jobs and getting called by recruiters on Naukri is free. Paid plans only add extra visibility. Be careful of anyone who asks you for money to get an interview or a job.</p>" },
+  ],
+});
+
+const posts = [interviewCalls, getShortlisted, notGettingCalls, summaryExamples, keySkills, updateTime, paidServices, profileTips, aiPrompts, headlineExamples, atsResume];
 
 /* ------------------------------------------------------------------ */
 /* Blog index                                                          */

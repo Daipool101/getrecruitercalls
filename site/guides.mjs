@@ -2,6 +2,7 @@
 // "Helpful guides" (service pages). Add new guides here and they get linked everywhere automatically.
 export const GUIDES = {
   "/blog/how-to-get-shortlisted-on-naukri/": { title: "How to get shortlisted on Naukri", tag: "Naukri guide" },
+  "/blog/how-to-get-interview-calls-from-naukri/": { title: "How to get interview calls from Naukri", tag: "Naukri guide" },
   "/blog/not-getting-calls-from-naukri/": { title: "Not getting calls from Naukri? 9 reasons & fixes", tag: "Naukri guide" },
   "/blog/naukri-profile-summary-examples/": { title: "Naukri profile summary examples", tag: "Examples" },
   "/blog/naukri-resume-headline-examples/": { title: "30+ Naukri resume headline examples", tag: "Examples" },
@@ -15,8 +16,9 @@ export const GUIDES = {
 
 // Hand-picked "read next" links per guide (topic neighbours first).
 export const RELATED = {
-  "/blog/how-to-get-shortlisted-on-naukri/": ["/blog/not-getting-calls-from-naukri/", "/blog/naukri-resume-headline-examples/", "/blog/naukri-key-skills/"],
-  "/blog/not-getting-calls-from-naukri/": ["/blog/how-to-get-shortlisted-on-naukri/", "/blog/naukri-profile-optimization-tips/", "/blog/best-time-to-update-naukri-profile/"],
+  "/blog/how-to-get-shortlisted-on-naukri/": ["/blog/how-to-get-interview-calls-from-naukri/", "/blog/not-getting-calls-from-naukri/", "/blog/naukri-resume-headline-examples/"],
+  "/blog/how-to-get-interview-calls-from-naukri/": ["/blog/not-getting-calls-from-naukri/", "/blog/naukri-key-skills/", "/blog/naukri-resume-headline-examples/"],
+  "/blog/not-getting-calls-from-naukri/": ["/blog/how-to-get-interview-calls-from-naukri/", "/blog/how-to-get-shortlisted-on-naukri/", "/blog/naukri-profile-optimization-tips/"],
   "/blog/naukri-profile-summary-examples/": ["/blog/naukri-resume-headline-examples/", "/blog/naukri-key-skills/", "/blog/naukri-profile-optimization-tips/"],
   "/blog/naukri-resume-headline-examples/": ["/blog/naukri-profile-summary-examples/", "/blog/naukri-key-skills/", "/blog/how-to-get-shortlisted-on-naukri/"],
   "/blog/naukri-key-skills/": ["/blog/naukri-profile-summary-examples/", "/blog/naukri-resume-headline-examples/", "/blog/not-getting-calls-from-naukri/"],

@@ -1,15 +1,15 @@
 {
   "/blog/": {
-    "hash": "066b17189ebbce88",
-    "date": "2026-11-30"
+    "hash": "bd2e1e2769c3cf40",
+    "date": "2026-12-09"
   },
   "/blog/how-to-get-shortlisted-on-naukri/": {
-    "hash": "a4d0551daa2eb559",
-    "date": "2026-12-05"
+    "hash": "aaf7ba92d79f6bae",
+    "date": "2026-12-09"
   },
   "/blog/not-getting-calls-from-naukri/": {
-    "hash": "6edb9e33601a546e",
-    "date": "2026-12-05"
+    "hash": "daf225216d8e5f9a",
+    "date": "2026-12-09"
   },
   "/blog/naukri-profile-summary-examples/": {
     "hash": "417279621696cd8b",
@@ -48,8 +48,8 @@
     "date": "2026-11-30"
   },
   "/contact/": {
-    "hash": "17345764fb55f1d4",
-    "date": "2026-12-05"
+    "hash": "e4cebe4c9f154f67",
+    "date": "2026-12-09"
   },
   "/faq/": {
     "hash": "e3229c6f7f8b5fc6",
@@ -68,27 +68,31 @@
     "date": "2026-12-06"
   },
   "/": {
-    "hash": "5c7667ea537a51d1",
-    "date": "2026-12-06"
+    "hash": "de5be227dde34939",
+    "date": "2026-12-09"
   },
   "/refer/": {
     "hash": "4ea3eaf1c030a3af",
     "date": "2026-12-09"
   },
   "/naukri-profile-optimization/": {
-    "hash": "4c1b8731371b863a",
-    "date": "2026-12-05"
+    "hash": "649c0b5fe898a6fd",
+    "date": "2026-12-09"
   },
   "/naukri-job-application-service/": {
-    "hash": "1ee71880aebd751d",
-    "date": "2026-12-05"
+    "hash": "1762bad4f8052d4a",
+    "date": "2026-12-09"
   },
   "/resume-optimization/": {
-    "hash": "b41b5a3bd9df1929",
-    "date": "2026-12-05"
+    "hash": "858352619818a7ba",
+    "date": "2026-12-09"
   },
   "/pricing/": {
     "hash": "5daa4b6871e6cb0f",
     "date": "2026-12-05"
+  },
+  "/blog/how-to-get-interview-calls-from-naukri/": {
+    "hash": "83beafcd6be978fb",
+    "date": "2026-12-09"
   }
 }

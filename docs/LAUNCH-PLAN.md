@@ -177,6 +177,11 @@ Real suggestions Google shows — this is how our audience types:
 - ☑ **Security test (VAPT, 5 Dec 2026):** done, fixes live, `npm run test:security` keeps them tested. ⏸ Owner dashboard steps
   from the report (shared in chat, not stored here): Cloudflare security settings, bot check, DMARC, setup key after go-live,
   GitHub repo private, Cloudflare Access for /admin/.
+- ⏸ **Partner rate (live 9 Dec 2026), owner on hold:** admin page "Referral partners" can set any partner to 5–50%
+  (e.g. 30% for an influencer) and "Mark as paid". To use it live the owner must first set up Cloudflare Access for
+  /admin and /api/admin (Zero Trust free plan → self-hosted app → allow only the owner's email), then tell Claude
+  which email so it matches ADMIN_EMAILS. Until then Claude can set a rate on request. Then test with partner TES467
+  (set 30% → partner dashboard says 30% → friend still gets ₹200/₹300 off → lead email shows "(30% partner)" → set back to 20%).
 - ⏰ **Check the SSL certificate chain in mid-February 2027 (before 15 Mar 2027).** Chrome/Edge plan to stop trusting
   certificate authorities with ECDSA P-256 keys from 15 Mar 2027. On 6 Dec 2026 our chain's intermediate (Google Trust
   Services "WE1") was P-256; Cloudflare renews our certificate before 18 Feb 2027. After renewal, Claude re-checks the chain

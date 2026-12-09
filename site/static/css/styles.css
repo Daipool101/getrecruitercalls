@@ -250,7 +250,7 @@ ul, ol { padding-left: 1.2em; }
 .article-meta { font-size: .9rem; color: rgba(242,230,214,.8); margin-top: 14px; }
 .article-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; align-items: start; }
 .article-layout aside { position: sticky; top: 92px; }
-@media (max-width: 1000px) { .article-layout { grid-template-columns: 1fr; } .article-layout aside { position: static; } }
+@media (max-width: 1000px) { .article-layout { grid-template-columns: minmax(0, 1fr); } .article-layout aside { position: static; } }
 .example { background: var(--white); border: 1px dashed var(--forest); border-radius: 12px; padding: 14px 16px; margin: .6em 0; font-size: .97rem; }
 .example b { color: var(--clay-ink); }
 
