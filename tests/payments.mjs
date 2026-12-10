@@ -507,6 +507,109 @@ console.log("Partner rate (influencer 30%)");
   await setRate(p.id, 20);
 }
 
+// ---------- 11e. Admin sign-in by email code (no Cloudflare Access, 10 Dec 2026) ----------
+console.log("Admin email-code sign-in");
+{
+  const ADMIN = (readFileSync(".dev.vars", "utf8").match(/^ADMIN_EMAILS\s*=\s*"?([^",\r\n]+)/m) || [])[1].trim().toLowerCase();
+  const REAL = { "X-Test-Real-Login": "1" };
+  const login = (step, body, extra = {}) => get("/api/admin-login/" + step, { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, ...extra }, body: JSON.stringify(body) });
+  const asAdmin = (path, cookie, extra = {}) => get("/api/admin/" + path, { headers: { ...REAL, ...(cookie ? { Cookie: cookie } : {}), ...extra } });
+  const codeFrom = async (since) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    const m = emailsSince(since).filter((x) => /admin code/.test(x.subject)).pop();
+    return m ? { code: (m.subject.match(/(\d{6})/) || [])[1], raw: m.raw } : null;
+  };
+  const clearLimits = () => sqlLocal("DELETE FROM app_kv WHERE k LIKE 'admin_%'");
+  clearLimits();
+
+  ok((await asAdmin("clients")).status === 403, "without signing in, the admin data is locked (403)");
+  ok((await asAdmin("partners")).status === 403, "partner list is locked too");
+
+  // Someone types an email that is NOT an admin: same reply, no email sent.
+  let t0 = Date.now() - 500;
+  let r = await login("start", { email: "stranger@example.com" });
+  let j = await r.json();
+  const strangerReply = j.message;
+  ok(r.status === 200 && j.ok && !(await codeFrom(t0)), "non-admin email: polite reply, but no code is sent");
+
+  t0 = Date.now() - 500;
+  r = await login("start", { email: ADMIN.toUpperCase() });
+  j = await r.json();
+  ok(r.status === 200 && j.ok && j.message === strangerReply, "admin email: exactly the same reply (page never reveals who is an admin)");
+  let mail = await codeFrom(t0);
+  ok(mail && /^\d{6}$/.test(mail.code), "a 6-digit code arrives by email");
+  ok(mail && new RegExp("^To: .*" + ADMIN.replace(/[.+]/g, "\\$&"), "mi").test(mail.raw) && !/stranger@example\.com/.test(mail.raw), "the code goes only to the admin's own inbox");
+
+  // Wrong codes, then lock-out after 5 tries.
+  const wrong = mail.code === "111111" ? "222222" : "111111";
+  r = await login("verify", { email: ADMIN, code: wrong });
+  ok(r.status === 401 && !r.headers.get("set-cookie"), "wrong code: refused, no sign-in cookie");
+  ok((await login("verify", { email: ADMIN, code: "12ab56" })).status === 422, "letters in the code: refused");
+  ok((await login("verify", { email: "stranger@example.com", code: mail.code })).status === 401, "right code but a different email: refused");
+  for (let i = 0; i < 4; i++) await login("verify", { email: ADMIN, code: wrong });
+  r = await login("verify", { email: ADMIN, code: mail.code });
+  ok(r.status === 401, "after 5 wrong tries the code is dead, even the right one fails");
+
+  // Fresh code → sign in.
+  t0 = Date.now() - 500;
+  await login("start", { email: ADMIN });
+  mail = await codeFrom(t0);
+  r = await login("verify", { email: ADMIN, code: mail.code });
+  j = await r.json();
+  const setCookie = r.headers.get("set-cookie") || "";
+  ok(r.status === 200 && j.ok && j.admin === ADMIN, "right code: signed in");
+  ok(/^__Host-gs_admin=[0-9a-f]{48}\.[0-9a-f]{32};/.test(setCookie) && /HttpOnly/i.test(setCookie) && /Secure/i.test(setCookie) && /SameSite=Strict/i.test(setCookie) && /Max-Age=43200/.test(setCookie) && /Path=\//.test(setCookie),
+    "sign-in cookie is HttpOnly + Secure + SameSite=Strict, 12 hours");
+  const cookie = setCookie.split(";")[0];
+  ok((await login("verify", { email: ADMIN, code: mail.code })).status === 401, "the same code can't be used twice");
+
+  r = await asAdmin("clients", cookie);
+  j = await r.json();
+  ok(r.status === 200 && j.ok && j.admin === ADMIN, "with the cookie: paid clients load");
+  ok((await asAdmin("partners", cookie)).status === 200, "with the cookie: partner list loads");
+  const pid = sqlLocal("SELECT id FROM referrers ORDER BY id LIMIT 1")[0];
+  if (pid) {
+    const okRate = await get("/api/admin/partner-rate", { method: "POST", headers: { ...REAL, Cookie: cookie, "Content-Type": "application/json", Origin: ORIGIN }, body: JSON.stringify({ referrer_id: pid.id, pct: 20 }) });
+    ok(okRate.status === 200, "with the cookie: saving a partner rate works");
+    const evil = await get("/api/admin/partner-rate", { method: "POST", headers: { ...REAL, Cookie: cookie, "Content-Type": "application/json", Origin: "https://evil.example" }, body: JSON.stringify({ referrer_id: pid.id, pct: 50 }) });
+    ok(evil.status === 403, "another website can't use the cookie to change rates (403)");
+  }
+
+  // Forged / broken cookies.
+  const [id, sig] = cookie.split("=")[1].split(".");
+  const flip = (s) => s.slice(0, -1) + (s.slice(-1) === "0" ? "1" : "0");
+  ok((await asAdmin("clients", `__Host-gs_admin=${id}.${flip(sig)}`)).status === 403, "tampered cookie signature: locked");
+  ok((await asAdmin("clients", `__Host-gs_admin=${flip(id)}.${sig}`)).status === 403, "tampered session id: locked");
+  ok((await asAdmin("clients", "__Host-gs_admin=garbage")).status === 403, "garbage cookie: locked");
+  ok((await asAdmin("clients", `gs_admin=${id}.${sig}`)).status === 403, "cookie under another name: locked");
+
+  // Session expiry and sign-out.
+  sqlLocal(`UPDATE app_kv SET exp = 1 WHERE k = 'admin_sess:${id}'`);
+  ok((await asAdmin("clients", cookie)).status === 403, "expired session (after 12 hours): locked");
+  t0 = Date.now() - 500;
+  await login("start", { email: ADMIN });
+  mail = await codeFrom(t0);
+  const c2 = ((await login("verify", { email: ADMIN, code: mail.code })).headers.get("set-cookie") || "").split(";")[0];
+  ok((await asAdmin("clients", c2)).status === 200, "signing in again works");
+  r = await login("logout", {}, { Cookie: c2 });
+  ok(r.status === 200 && /Max-Age=0/.test(r.headers.get("set-cookie") || ""), "sign out clears the cookie");
+  ok((await asAdmin("clients", c2)).status === 403, "after sign out the old cookie is useless (even if copied)");
+
+  // Abuse protection.
+  clearLimits();
+  for (let i = 0; i < 5; i++) await login("start", { email: ADMIN });
+  ok((await login("start", { email: ADMIN })).status === 429, "6th code request in an hour: blocked");
+  for (let i = 0; i < 5; i++) await login("start", { email: "stranger@example.com" });
+  ok((await login("start", { email: "stranger@example.com" })).status === 429, "same limit for non-admin emails (no hint who is admin)");
+  ok((await login("start", { email: "not-an-email" })).status === 422, "invalid email: refused");
+  ok((await login("start", { email: ADMIN }, { Origin: "https://evil.example" })).status === 403, "sign-in from another website: blocked");
+  ok((await get("/api/admin-login/start", { method: "POST", headers: { "Content-Type": "text/plain", Origin: ORIGIN }, body: "{}" })).status === 415, "sign-in sent as plain text: blocked");
+  ok((await get("/api/admin-login/start")).status === 405, "opening the sign-in address directly does nothing");
+  const codesInDb = sqlLocal("SELECT v FROM app_kv WHERE k LIKE 'admin_code:%'").map((x) => x.v).join(" ");
+  ok(!/"\d{6}"|:\s*\d{6}\b/.test(codesInDb), "codes are stored only as a fingerprint, never as the code itself");
+  clearLimits();
+}
+
 // ---------- 12. Misc ----------
 console.log("Misc");
 ok(loc(await get("/api/pay?l=1&s=" + "0".repeat(32))).includes("status=invalid"), "pay link with a wrong token → invalid");

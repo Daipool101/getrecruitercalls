@@ -864,6 +864,8 @@ function leadSubject(lead) {
 const leadMessageId = (id) => (id ? `lead-${id}@getshortlisted.in` : null);
 
 // Exported for tests.
-const payments = createPayments({ json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean, leadSubject, leadMessageId });
+// One email to one address (admin sign-in codes). The address must be a verified Email Routing destination.
+const sendMail = (env, to, raw) => env.SEND_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, to, raw));
+const payments = createPayments({ json, esc, cardHtml, buildMime, sendToInboxes, sendMail, ensureSchema, clean, leadSubject, leadMessageId });
 
 export const _internal = { validate, clean, buildMime, checkFile, EXPERIENCE_OPTIONS, resolveReferral };

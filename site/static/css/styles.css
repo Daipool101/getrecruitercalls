@@ -1190,3 +1190,14 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 .rate-field input { width: 72px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 
 .ref-rate { margin: -4px 0 12px; font-weight: 600; color: var(--forest); }
+
+/* Admin email-code sign-in (10 Dec 2026) */
+.admin-login { max-width: 420px; margin: 0 auto; padding: 28px 24px; }
+.admin-login h1 { font-size: 1.6rem; margin: 0 0 4px; }
+.admin-login form { display: grid; gap: 10px; margin-top: 14px; }
+.admin-login label { font-weight: 700; font-size: .92rem; }
+.admin-login input { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 1rem; background: #fff; }
+.admin-login input:focus { outline: 2px solid var(--clay); outline-offset: 1px; }
+.admin-login #adm-code { letter-spacing: .3em; font-size: 1.25rem; text-align: center; }
+.admin-login .form-status { margin-top: 12px; min-height: 1.2em; }
+.admin-login .form-status.ok { color: #1A7F4B; }

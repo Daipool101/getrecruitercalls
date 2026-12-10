@@ -110,7 +110,7 @@ const welcome = {
 </div></section>`,
 };
 
-/* ---------------- /admin/ : Cloudflare Access protected ---------------- */
+/* ---------------- /admin/ : Cloudflare Access or email-code sign-in (the data comes from /api/admin/*) ---------------- */
 const admin = {
   ...priv,
   path: "/admin/",
@@ -118,10 +118,27 @@ const admin = {
   description: "Private admin page.",
   body: `
 <section class="section"><div class="wrap" data-page="admin">
+  <div class="card admin-login" data-admin-login hidden>
+    <h1>Admin sign-in</h1>
+    <p class="note-small">Enter your admin email. We’ll email you a 6-digit code.</p>
+    <form data-login-email novalidate>
+      <label for="adm-email">Email</label>
+      <input id="adm-email" name="email" type="email" autocomplete="email" required placeholder="you@gmail.com">
+      <button class="btn btn-gold btn-block" type="submit">Send code</button>
+    </form>
+    <form data-login-code novalidate hidden>
+      <label for="adm-code">6-digit code</label>
+      <input id="adm-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="123456">
+      <button class="btn btn-gold btn-block" type="submit">Sign in</button>
+      <button class="btn btn-sm btn-outline" type="button" data-login-back>Use a different email / new code</button>
+    </form>
+    <p class="form-status" data-login-status role="status"></p>
+  </div>
+  <div data-admin-main hidden>
   <div class="admin-head">
     <h1>Paid clients</h1>
     <p class="admin-meta" data-admin-meta>Loading…</p>
-    <p><a class="btn btn-outline btn-sm" href="/api/zoho/connect">Connect Zoho</a></p>
+    <p><a class="btn btn-outline btn-sm" href="/api/zoho/connect">Connect Zoho</a> <button class="btn btn-outline btn-sm" type="button" data-admin-logout>Sign out</button></p>
   </div>
   <p class="form-status err" data-admin-error hidden></p>
   <div class="admin-list" data-admin-list></div>
@@ -133,6 +150,7 @@ const admin = {
   <p class="note-small">Everyone earns 20% by default. To give someone a different rate (e.g. 30% for an influencer), change the number and press <b>Save rate</b>. The new rate counts from now: friends who haven’t paid yet move to it; amounts already earned or paid out never change. After you send a partner their money on UPI, press <b>Mark as paid</b>.</p>
   <input class="admin-search" type="search" placeholder="Search name, code or mobile" aria-label="Search partners" data-partners-search>
   <div class="admin-list" data-partners-list></div>
+  </div>
 </div></section>`,
 };
 

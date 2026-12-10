@@ -87,9 +87,13 @@
   if (adm) {
     var list = $("[data-admin-list]"), meta = $("[data-admin-meta]"), errBox = $("[data-admin-error]");
     var post = function (path, body) { return getJSON("/api/admin/" + path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) }); };
+    var main = $("[data-admin-main]"), loginBox = $("[data-admin-login]"), signedIn = false;
     var load = function () {
       getJSON("/api/admin/clients").then(function (j) {
-        if (!j.ok) { meta.textContent = ""; errBox.textContent = j._status === 403 ? "You’re not signed in as an admin." : (j.error || "Could not load."); errBox.hidden = false; return; }
+        if (j._status === 403) { signedIn = false; show(main, false); show(loginBox, true); var em = $("#adm-email"); if (em) em.focus(); return; }
+        show(loginBox, false); show(main, true);
+        if (!j.ok) { meta.textContent = ""; errBox.textContent = j.error || "Could not load."; errBox.hidden = false; return; }
+        if (!signedIn) { signedIn = true; if (typeof loadPartners === "function") loadPartners(); }
         meta.textContent = j.clients.length + " paid client(s) · signed in as " + j.admin + " · Zoho mode: " + j.mode;
         list.innerHTML = j.clients.map(function (c) {
           var d = {}; try { d = JSON.parse(c.details || "{}"); } catch (e) {}
@@ -114,7 +118,38 @@
       if (act === "delete-now" && !confirm("Delete this password permanently?")) return;
       post(act, { lead_id: id }).then(load);
     });
-    load();
+
+    // Email-code sign-in (used when Cloudflare Access isn't in front of the page).
+    var lstatus = $("[data-login-status]"), fEmail = $("[data-login-email]"), fCode = $("[data-login-code]"), loginEmail = "";
+    var lsay = function (t, bad) { lstatus.textContent = t; lstatus.className = "form-status" + (bad ? " err" : " ok"); };
+    var lpost = function (step, body) { return getJSON("/api/admin-login/" + step, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) }); };
+    if (fEmail) fEmail.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = fEmail.elements.email.value.trim(), btn = fEmail.querySelector("button");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return lsay("Enter a valid email address.", true);
+      btn.disabled = true; lsay("Sending…");
+      lpost("start", { email: v }).then(function (j) {
+        btn.disabled = false;
+        if (!j.ok) return lsay(j.error || "Could not send the code.", true);
+        loginEmail = v; show(fEmail, false); show(fCode, true); fCode.elements.code.value = ""; fCode.elements.code.focus();
+        lsay(j.message || "Code sent. Check your email.");
+      }).catch(function () { btn.disabled = false; lsay("Network error. Please try again.", true); });
+    });
+    if (fCode) fCode.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var c = fCode.elements.code.value.replace(/\s/g, ""), btn = fCode.querySelector('button[type="submit"]');
+      if (!/^\d{6}$/.test(c)) return lsay("Enter the 6-digit code from the email.", true);
+      btn.disabled = true; lsay("Checking…");
+      lpost("verify", { email: loginEmail, code: c }).then(function (j) {
+        btn.disabled = false;
+        if (!j.ok) return lsay(j.error || "Wrong code.", true);
+        lsay(""); show(fCode, false); show(fEmail, true); load();
+      }).catch(function () { btn.disabled = false; lsay("Network error. Please try again.", true); });
+    });
+    var back = $("[data-login-back]");
+    if (back) back.addEventListener("click", function () { show(fCode, false); show(fEmail, true); lsay(""); fEmail.elements.email.focus(); });
+    var out = $("[data-admin-logout]");
+    if (out) out.addEventListener("click", function () { lpost("logout", {}).then(function () { location.reload(); }); });
 
     // Referral partners: rate (default 20%, e.g. 30% for an influencer) + "mark as paid".
     var plist = $("[data-partners-list]"), pmeta = $("[data-partners-meta]"), psearch = $("[data-partners-search]"), partners = [], limits = { min: 5, max: 50 };
@@ -168,7 +203,7 @@
           }).catch(function () { b.disabled = false; say("Network error.", true); });
         }
       });
-      loadPartners();
     }
+    load();
   }
 })();

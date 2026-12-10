@@ -10,7 +10,7 @@
  *   6. /welcome/?l=&t=         → private page: Naukri login + password, or "I don't know my password". Emailed to the
  *                                owners in the lead's Gmail conversation (owner's choice, 1 Dec 2026); also kept
  *                                AES-GCM encrypted in D1 for the admin page and auto-deleted
- *   7. /admin/                 → Cloudflare Access protected; lists paid clients, reveals a password on click (logged)
+ *   7. /admin/                 → Cloudflare Access OR email-code sign-in (ADMIN_EMAILS only); lists paid clients, reveals a password on click (logged)
  *   8. Cron (daily)            → wipes stored passwords 30 days after "work complete" (and always after 120 days)
  *
  * Switches & secrets (Cloudflare → Worker → Settings → Variables and Secrets)
@@ -144,7 +144,7 @@ export async function verifyAccessJwt(token, { aud, issuer, certs, now = Date.no
 /* ------------------------------------------------------------------ */
 
 export function createPayments(deps) {
-  const { json, esc, cardHtml, buildMime, sendToInboxes, ensureSchema, clean, leadSubject, leadMessageId } = deps;
+  const { json, esc, cardHtml, buildMime, sendToInboxes, sendMail, ensureSchema, clean, leadSubject, leadMessageId } = deps;
   // Follow-up emails join the lead email's Gmail conversation ("Re: <lead subject>" + In-Reply-To).
   const threadOf = (lead) => ({ subject: `Re: ${leadSubject(lead)}`, inReplyTo: leadMessageId(lead.id) || undefined });
   let tokenCache = null; // { mode, token, exp }
@@ -617,18 +617,124 @@ export function createPayments(deps) {
   /* ---------- Admin (Cloudflare Access) ---------- */
 
   let certsCache = null;
+  const adminList = (env) => String(env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   async function adminEmail(request, env, url) {
-    const allowed = String(env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-    if (isLocal(url) && env.DEV_ADMIN_EMAIL) return allowed.includes(env.DEV_ADMIN_EMAIL.toLowerCase()) ? env.DEV_ADMIN_EMAIL.toLowerCase() : "";
+    const allowed = adminList(env);
+    // Local dev shortcut. The X-Test-Real-Login header (honoured on localhost only) lets tests exercise the real sign-in.
+    if (isLocal(url) && env.DEV_ADMIN_EMAIL && request.headers.get("X-Test-Real-Login") !== "1") return allowed.includes(env.DEV_ADMIN_EMAIL.toLowerCase()) ? env.DEV_ADMIN_EMAIL.toLowerCase() : "";
+    if (!allowed.length) return "";
     const token = request.headers.get("Cf-Access-Jwt-Assertion");
-    if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !allowed.length) return "";
-    const team = `https://${String(env.ACCESS_TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
-    if (!certsCache || certsCache.exp < Date.now()) {
-      const r = await fetch(`${team}/cdn-cgi/access/certs`);
-      certsCache = { certs: await r.json(), exp: Date.now() + 3600_000 };
+    if (token && env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD) {
+      const team = `https://${String(env.ACCESS_TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+      if (!certsCache || certsCache.exp < Date.now()) {
+        const r = await fetch(`${team}/cdn-cgi/access/certs`);
+        certsCache = { certs: await r.json(), exp: Date.now() + 3600_000 };
+      }
+      const email = await verifyAccessJwt(token, { aud: env.ACCESS_AUD, issuer: team, certs: certsCache.certs });
+      if (email && allowed.includes(email)) return email;
     }
-    const email = await verifyAccessJwt(token, { aud: env.ACCESS_AUD, issuer: team, certs: certsCache.certs });
-    return email && allowed.includes(email) ? email : "";
+    return sessionEmail(request, env);
+  }
+
+  /* ---------- Admin sign-in by email code (owner can't add a card for Cloudflare Zero Trust, 10 Dec 2026) ----------
+     Only addresses in ADMIN_EMAILS ever get a code, sent to that inbox (it must be a verified Email Routing
+     destination). The reply never says whether an email is allowed. A code works once, for 10 minutes, 5 wrong tries.
+     The session is a random id in a Secure + HttpOnly + SameSite=Strict cookie, stored in app_kv so "Sign out" ends it. */
+  const ADMIN_COOKIE = "__Host-gs_admin";
+  const CODE_TTL_MS = 10 * 60_000, CODE_TRIES = 5, CODES_PER_HOUR = 5, SESSION_MS = 12 * 3600_000;
+  const emailKey = async (env, email) => (await hmacHex(env.APP_SECRET, `admin-email:${email}`)).slice(0, 32);
+  const sessionSig = async (env, id) => (await hmacHex(env.APP_SECRET, `admin-session:${id}`)).slice(0, 32);
+  function readCookie(request, name) {
+    for (const part of String(request.headers.get("Cookie") || "").split(";")) {
+      const i = part.indexOf("=");
+      if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+    }
+    return "";
+  }
+  async function sessionId(request, env) {
+    const [id, sig] = readCookie(request, ADMIN_COOKIE).split(".");
+    if (!env.APP_SECRET || !/^[0-9a-f]{48}$/.test(id || "") || !sig) return "";
+    return safeEqual(await sessionSig(env, id), sig) ? id : "";
+  }
+  async function sessionEmail(request, env) {
+    const id = await sessionId(request, env);
+    if (!id) return "";
+    await ensurePaySchema(env);
+    const row = await kvGet(env, `admin_sess:${id}`);
+    if (!row || !row.exp || row.exp < Date.now()) return "";
+    const email = String(row.v || "").toLowerCase();
+    return adminList(env).includes(email) ? email : "";
+  }
+
+  async function handleAdminLogin(request, env, url) {
+    if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405, { Allow: "POST" });
+    const origin = request.headers.get("Origin");
+    if (origin) { let h = ""; try { h = new URL(origin).host; } catch {} if (h !== url.host) return json({ ok: false, error: "Invalid origin." }, 403); }
+    if (!/^application\/json(;|\s|$)/i.test(request.headers.get("Content-Type") || "")) return json({ ok: false, error: "JSON only." }, 415);
+    const raw = await readCapped(request, MAX_FORM_BYTES);
+    if (raw === null) return tooLarge();
+    let input = {};
+    try { input = JSON.parse(raw || "{}") || {}; } catch {}
+    if (!env.APP_SECRET || !adminList(env).length) return json({ ok: false, error: "Sign-in isn’t set up yet." }, 503);
+    await ensurePaySchema(env);
+    const step = url.pathname.slice("/api/admin-login/".length);
+    const now = Date.now();
+
+    if (step === "logout") {
+      const id = await sessionId(request, env);
+      if (id) await env.DB.prepare("DELETE FROM app_kv WHERE k = ?1").bind(`admin_sess:${id}`).run();
+      return json({ ok: true }, 200, { "Set-Cookie": `${ADMIN_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict` });
+    }
+    const email = String(input.email || "").trim().toLowerCase();
+    if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ ok: false, error: "Enter a valid email address." }, 422);
+    const ek = await emailKey(env, email);
+
+    if (step === "start") {
+      // Same limit and same reply for every email, so the page never reveals which emails are admins.
+      const rl = await kvGet(env, `admin_rl:${ek}`);
+      const used = rl && rl.exp > now ? Number(rl.v) || 0 : 0;
+      if (used >= CODES_PER_HOUR) return json({ ok: false, error: "Too many codes asked for. Please wait an hour and try again." }, 429);
+      await kvSet(env, `admin_rl:${ek}`, String(used + 1), rl && rl.exp > now ? rl.exp : now + 3600_000);
+      if (adminList(env).includes(email)) {
+        const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        await kvSet(env, `admin_code:${ek}`, JSON.stringify({ h: await hmacHex(env.APP_SECRET, `admin-code:${email}:${code}`), t: 0 }), now + CODE_TTL_MS);
+        try {
+          if (!(env.SEND_EMAIL && env.NOTIFY_FROM)) throw new Error("email not configured");
+          const text = `Your GetShortlisted admin sign-in code is ${code}\n\nIt works once, for 10 minutes.\nIf you didn't ask for this, ignore this email. Nobody can sign in without the code.\n`;
+          const html = cardHtml({ kicker: "Admin sign-in", title: `Your code: ${code}`, rows: [["Code", code], ["Works for", "10 minutes, one time"]], footer: "If you didn’t ask for this, ignore this email. Nobody can sign in without the code." });
+          await sendMail(env, email, buildMime({ from: `GetShortlisted Admin <${env.NOTIFY_FROM}>`, fromAddr: env.NOTIFY_FROM, to: email, subject: `GetShortlisted admin code: ${code}`, text, html }));
+        } catch (err) { console.error("admin code email failed", err && err.message); }
+      }
+      return json({ ok: true, message: "If this email is an admin, a 6-digit code is on its way. Check your inbox (and spam). It works for 10 minutes." });
+    }
+
+    if (step === "verify") {
+      const code = String(input.code || "").replace(/\s/g, "");
+      if (!/^\d{6}$/.test(code)) return json({ ok: false, error: "Enter the 6-digit code from the email." }, 422);
+      const bad = json({ ok: false, error: "Wrong or expired code. Check the email, or ask for a new code." }, 401);
+      const key = `admin_code:${ek}`;
+      const row = await kvGet(env, key);
+      if (!row || !row.exp || row.exp < now || !adminList(env).includes(email)) return bad;
+      let st = {};
+      try { st = JSON.parse(row.v) || {}; } catch {}
+      if (!st.h || (st.t || 0) >= CODE_TRIES) { await env.DB.prepare("DELETE FROM app_kv WHERE k = ?1").bind(key).run(); return bad; }
+      if (!safeEqual(st.h, await hmacHex(env.APP_SECRET, `admin-code:${email}:${code}`))) {
+        const t = (st.t || 0) + 1;
+        if (t >= CODE_TRIES) await env.DB.prepare("DELETE FROM app_kv WHERE k = ?1").bind(key).run();
+        else await kvSet(env, key, JSON.stringify({ h: st.h, t }), row.exp);
+        return bad;
+      }
+      // Use the code exactly once, even if two requests race.
+      const used = await env.DB.prepare("DELETE FROM app_kv WHERE k = ?1 AND v = ?2").bind(key, row.v).run();
+      if (!used.meta || used.meta.changes !== 1) return bad;
+      const id = toHex(crypto.getRandomValues(new Uint8Array(24)));
+      await kvSet(env, `admin_sess:${id}`, email, now + SESSION_MS);
+      console.log("admin signed in", email);
+      return json({ ok: true, admin: email }, 200, {
+        "Set-Cookie": `${ADMIN_COOKIE}=${id}.${await sessionSig(env, id)}; Path=/; Max-Age=${SESSION_MS / 1000}; Secure; HttpOnly; SameSite=Strict`,
+      });
+    }
+    return json({ ok: false, error: "Not found." }, 404);
   }
 
   async function handleAdmin(request, env, ctx, url) {
@@ -897,7 +1003,7 @@ export function createPayments(deps) {
     const r = await env.DB.prepare(`UPDATE naukri_access SET secret_enc = NULL, deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
         WHERE secret_enc IS NOT NULL AND ((delete_after IS NOT NULL AND delete_after < strftime('%Y-%m-%dT%H:%M:%SZ','now'))
            OR created_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-${HARD_DELETE_DAYS} days'))`).run();
-    await env.DB.prepare("DELETE FROM app_kv WHERE k LIKE 'zoho_access_%' AND exp < ?1").bind(Date.now()).run();
+    await env.DB.prepare("DELETE FROM app_kv WHERE (k LIKE 'zoho_access_%' OR k LIKE 'admin_%') AND exp < ?1").bind(Date.now()).run();
     return (r.meta && r.meta.changes) || 0;
   }
 
@@ -912,6 +1018,7 @@ export function createPayments(deps) {
     if (p === "/api/zoho/callback") return handleCallback(url, env);
     if (p === "/api/zoho/diag") return handleDiag(url, env);
     if (p === "/api/welcome") return handleWelcome(request, env, ctx, url);
+    if (p.startsWith("/api/admin-login/")) return handleAdminLogin(request, env, url);
     if (p.startsWith("/api/admin/")) return handleAdmin(request, env, ctx, url);
     if (p.startsWith("/api/__zoho_mock")) return handleMock(request, env, url);
     return null;
