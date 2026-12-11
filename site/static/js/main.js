@@ -204,7 +204,7 @@
               if (window.gtag) {
                 var planSel = el.plan && el.plan.value;
                 var price = (planSel === "done-for-you" ? 8999 : 5999) - (Number(res.discount) || 0); // after referral discount
-                // referral_code: what the visitor typed / what ?ref= pre-filled (a code like AKA736). Register
+                // referral_code: what the visitor typed / what ?ref= pre-filled (a partner code). Register
                 // plan, lead_source and referral_code as custom dimensions in GA4 to see them in reports.
                 var refCode = el.referral ? el.referral.value.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 20) : "";
                 window.gtag("event", "generate_lead", { currency: "INR", value: price, plan: planSel || "makeover", lead_source: res.source || "organic", referral_code: refCode || "(none)", coupon: Number(res.discount) > 0 ? "REFERRAL" : undefined, form_page: location.pathname });
@@ -260,15 +260,19 @@
 })();
 
 // ---------------- Refer & Earn ----------------
-// ?ref=AKASH on any page is remembered for 30 days and pre-fills "Referred by" on every lead form.
+// A partner's ?ref=CODE link pre-fills "Referred by" for THAT visit only (this tab, at most 24 hours), so the friend
+// can browse to /pricing/ etc. and still get the discount. It is NOT remembered for later visits: the owner's team saw
+// an old partner code filled in on every page (10 Dec 2026). The old 30-day copy in localStorage is wiped.
 (function () {
   "use strict";
-  var KEY = "gs_ref", DAYS = 30, CODE_RE = /^[A-Za-z0-9]{2,15}$/; // codes like AKA736, older K7M2Q and name codes like JOHN2
-  function save(code) { try { localStorage.setItem(KEY, JSON.stringify({ c: code, t: Date.now() })); } catch (e) {} }
+  var KEY = "gs_ref", MAX_MS = 24 * 3600e3, CODE_RE = /^[A-Za-z0-9]{2,15}$/; // name+digit codes, older K7M2Q and name codes like JOHN2
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  function save(code) { try { sessionStorage.setItem(KEY, JSON.stringify({ c: code, t: Date.now() })); } catch (e) {} }
   function load() {
     try {
-      var v = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (v && v.c && Date.now() - v.t < DAYS * 864e5) return v.c;
+      var v = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      if (v && v.c && Date.now() - v.t < MAX_MS) return v.c;
+      sessionStorage.removeItem(KEY);
     } catch (e) {}
     return "";
   }
@@ -414,7 +418,7 @@
     else { box.select(); document.execCommand("copy"); ok(); }
   });
 
-  // No-JS fallback lands on /refer/?code=AKASH
+  // No-JS fallback lands on /refer/?code=CODE
   if (params.get("code") && CODE_RE.test(params.get("code"))) showDone({ code: params.get("code").toUpperCase() });
 
   form.addEventListener("submit", function (e) {

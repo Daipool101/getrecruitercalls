@@ -328,7 +328,7 @@ ${COPY.terms3a}
 
 <h2 id="referral">6A. Refer &amp; Earn programme</h2>
 <ul>
-  <li>Partners who sign up at <a href="/refer/">/refer/</a> get a unique referral code (the first 3 letters of their name plus numbers, for example AKA736) and a share link. Codes given earlier keep working.</li>
+  <li>Partners who sign up at <a href="/refer/">/refer/</a> get a unique referral code (the first 3 letters of their name plus numbers, for example ABC123) and a share link. Codes given earlier keep working.</li>
   <li>A partner earns ${REFERRAL_PERCENT}% of the plan fee actually paid by a new client who used their code, link or name. Payment is made to the partner’s UPI number after we receive the client’s payment.</li>
   <li>Referrals of yourself (same mobile number), fake or duplicate sign-ups, and clients who don’t pay are not eligible. One partner per client: the code or name entered on the client’s form decides.</li>
   <li>We may verify referrals with the client and may change or end the programme at any time; commissions already earned will still be paid.</li>
