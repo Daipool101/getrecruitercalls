@@ -177,11 +177,20 @@ Real suggestions Google shows — this is how our audience types:
 - ☑ **Security test (VAPT, 5 Dec 2026):** done, fixes live, `npm run test:security` keeps them tested. ⏸ Owner dashboard steps
   from the report (shared in chat, not stored here): Cloudflare security settings, bot check, DMARC, setup key after go-live,
   GitHub repo private, Cloudflare Access for /admin/.
-- ⏸ **Partner rate (live 9 Dec 2026), owner on hold:** admin page "Referral partners" can set any partner to 5–50%
-  (e.g. 30% for an influencer) and "Mark as paid". To use it live the owner must first set up Cloudflare Access for
-  /admin and /api/admin (Zero Trust free plan → self-hosted app → allow only the owner's email), then tell Claude
-  which email so it matches ADMIN_EMAILS. Until then Claude can set a rate on request. Then test with partner TES467
-  (set 30% → partner dashboard says 30% → friend still gets ₹200/₹300 off → lead email shows "(30% partner)" → set back to 20%).
+- ☑ **Admin sign-in (live 10 Dec 2026):** /admin/ uses an email code (no Cloudflare Access, no card needed). Only
+  the addresses in the `ADMIN_EMAILS` Cloudflare secret get a code; each must be a verified Email Routing destination.
+- ☑ **Test data wiped (11 Dec 2026):** owner cleared leads, partners, payments, resumes and Naukri logins in the D1 console
+  (app_kv kept: Zoho connection + admin sign-in). Fresh start before sharing with the owner's network.
+- **Influencer offer: Lokesh (built 12 Dec 2026).** Admin page, per partner: Rate 0-50% (0 = no commission), Friend discount
+  0-50% (0 = standard ₹200 / ₹300), Code (e.g. LOKESH), Offer ends (date + time), End offer now, Remove end date.
+  Short link getshortlisted.in/lokesh opens the site with LOKESH filled in. After the end time the code gives NO discount
+  and the form says the offer has ended; a friend who filled the form before the end keeps the price they were shown.
+  Setup for Lokesh: he signs up on /refer/ → admin: Code LOKESH, Rate 0, Friend discount 30, Offer ends (3 days) → share
+  getshortlisted.in/lokesh. A new influencer short link needs Claude: add the code to SHORT_LINK_CODES (src/referral.js)
+  and its 6 spellings to run_worker_first in wrangler.jsonc.
+  - ⏸ **Urgency pop-up (built, NOT live, owner will say when):** on git branch `urgency-popup` (not pushed). When a
+    visitor arrives with an offer code that has an end time, a pop-up shows "30% off ends in 2d 14h" with a live
+    countdown and a "Claim 30% off" button. To launch: owner says go → Claude merges the branch, tests, pushes.
 - ⏰ **Check the SSL certificate chain in mid-February 2027 (before 15 Mar 2027).** Chrome/Edge plan to stop trusting
   certificate authorities with ECDSA P-256 keys from 15 Mar 2027. On 6 Dec 2026 our chain's intermediate (Google Trust
   Services "WE1") was P-256; Cloudflare renews our certificate before 18 Feb 2027. After renewal, Claude re-checks the chain

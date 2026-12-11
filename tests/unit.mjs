@@ -317,8 +317,8 @@ test("partner rate: 30% influencer commission is 30% of the FULL price", () => {
 });
 test("partner rate: anything invalid falls back to 20%", () => {
   assert.equal(DEFAULT_RATE_PCT, 20);
-  for (const v of [undefined, null, "", 4, 51, 30.5, -5, NaN, Infinity]) assert.equal(ratePct(v), 20, String(v));
-  for (const v of [5, 20, 30, 50]) assert.equal(ratePct(v), v);
+  for (const v of [undefined, null, "", 51, 30.5, -5, -1, NaN, Infinity, true, false, "abc"]) assert.equal(ratePct(v), 20, String(v));
+  for (const v of [0, 4, 5, 20, 30, 50]) assert.equal(ratePct(v), v);
 });
 
 /* ---------------- Influencer friend discount % (11 Dec 2026) ---------------- */
@@ -355,4 +355,55 @@ test("classifyReferral uses the partner's friend discount %; self / unverified n
   assert.equal(classifyReferral({ input: "Insta Star", byName: [star], leadPhone: "9876543210", plan: "done-for-you" }).discount, 2700);
   assert.equal(classifyReferral({ input: "INS234", byCode: star, leadPhone: "9800000009", plan: "makeover" }).discount, undefined);
   assert.equal(classifyReferral({ input: "ZZZ999", leadPhone: "9876543210", plan: "makeover" }).discount, undefined);
+});
+
+/* ---------------- Influencer offer: no commission, custom code, short link, end date (12 Dec 2026) ---------------- */
+import { offerEnded, friendDiscount, customCode, shortLinkCode, SHORT_LINK_CODES, MIN_RATE_PCT } from "../src/referral.js";
+import { readFileSync as readFileSync_ } from "node:fs";
+test("0% commission is allowed (influencer takes nothing): ₹0 per sale", () => {
+  assert.equal(MIN_RATE_PCT, 0);
+  assert.equal(ratePct(0), 0);
+  assert.equal(commissionFor("makeover", 0), 0);
+  assert.equal(commissionFor("done-for-you", 0), 0);
+  const lok = { id: 1, code: "LOKESH", name: "Lokesh Patel", phone: "9800000001", commission_pct: 0, discount_pct: 30 };
+  const r = classifyReferral({ input: "lokesh", byCode: lok, leadPhone: "9876543210", plan: "done-for-you" });
+  assert.equal(r.source, SOURCE.REFERRAL);
+  assert.equal(r.commission, 0);
+  assert.equal(r.discount, 2700);
+});
+test("offer end: before the time → discount; at/after it → none; empty → no end; garbage → ended", () => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  assert.equal(offerEnded(null, now), false);
+  assert.equal(offerEnded("", now), false);
+  assert.equal(offerEnded(undefined, now), false);
+  assert.equal(offerEnded("2026-12-15T10:00:01Z", now), false);
+  assert.equal(offerEnded("2026-12-15T10:00:00Z", now), true);
+  assert.equal(offerEnded("2026-12-14T00:00:00Z", now), true);
+  assert.equal(offerEnded("not a date", now), true);
+  const p = { discount_pct: 30, offer_ends: "2026-12-15T12:00:00Z" };
+  assert.equal(friendDiscount("makeover", p, now), 1800);
+  assert.equal(friendDiscount("makeover", p, Date.parse("2026-12-15T12:00:00Z")), 0);
+  assert.equal(friendDiscount("done-for-you", { discount_pct: 0, offer_ends: "2026-12-01T00:00:00Z" }, now), 0, "ended offer: not even the standard ₹300");
+  assert.equal(friendDiscount("done-for-you", { discount_pct: 0, offer_ends: null }, now), 300);
+  const ended = classifyReferral({ input: "LOKESH", byCode: { id: 1, code: "LOKESH", name: "L P", phone: "9800000001", commission_pct: 0, discount_pct: 30, offer_ends: "2026-12-14T00:00:00Z" }, leadPhone: "9876543210", plan: "makeover", now });
+  assert.equal(ended.source, SOURCE.REFERRAL);
+  assert.equal(ended.discount, 0);
+  assert.match(ended.note, /offer had ended/);
+});
+test("custom code: LOKESH ok; short, numbers-first, symbols, website words refused", () => {
+  assert.equal(customCode("lokesh"), "LOKESH");
+  assert.equal(customCode(" Lokesh30 "), "LOKESH30");
+  for (const bad of ["", "LK", "123LOK", "LOK-ESH", "LOKESH1234", "LOK ESH", "ABCDEFGHIJKLM", "blog", "ADMIN", "pricing", "<script>", null, undefined]) assert.equal(customCode(bad), "", String(bad));
+  assert.equal(normalizeCode("lokesh"), "LOKESH", "a visitor typing lokesh is understood");
+});
+test("short link: /lokesh in any case, with or without the slash; nothing else", () => {
+  for (const p of ["/lokesh", "/lokesh/", "/Lokesh", "/LOKESH/"]) assert.equal(shortLinkCode(p), "LOKESH", p);
+  for (const p of ["/", "/blog/", "/lokesh/x", "/lokeshh", "/api/ref", "lokesh", "/lok", ""]) assert.equal(shortLinkCode(p), "", p);
+});
+test("every short link is switched on in wrangler.jsonc (run_worker_first), in all three spellings", () => {
+  const w = readFileSync_(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  for (const c of SHORT_LINK_CODES) {
+    const low = c.toLowerCase(), cap = low[0].toUpperCase() + low.slice(1);
+    for (const p of [low, cap, c]) for (const s of ["", "/"]) assert.ok(w.includes('"/' + p + s + '"'), "/" + p + s);
+  }
 });

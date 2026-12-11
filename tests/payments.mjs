@@ -477,7 +477,7 @@ console.log("Partner rate (influencer 30%)");
   p = await partnerRow(inf.code);
   ok(p.commission_pct === 30 && p.due_inr === 5700 && p.paid_clients === 3 && p.referred === 4 && p.potential_inr === 2700, "admin partner list matches: 30%, 4 referred, 3 paid, ₹5,700 due");
 
-  for (const [bad, why] of [[4, "below 5"], [51, "above 50"], [30.5, "decimal"], ["30", "text"], [null, "empty"], [-30, "negative"], [1e9, "huge"], [undefined, "missing"]]) {
+  for (const [bad, why] of [[-1, "below 0"], [51, "above 50"], [30.5, "decimal"], ["30", "text"], [null, "empty"], [-30, "negative"], [1e9, "huge"], [undefined, "missing"]]) {
     const r = await setRate(p.id, bad);
     ok(!r.ok, "rate " + JSON.stringify(bad) + " (" + why + ") is refused");
   }
@@ -656,7 +656,7 @@ console.log("Influencer friend discount (30% off)");
   let d = leadRow(m.id);
   ok(d.discount_inr === 1800 && d.paid_amount === 4199 && d.commission_status === "earned" && d.commission_inr === 1800, "database: ₹1,800 off, paid ₹4,199, influencer earns ₹1,800 (30% of full price)");
   await new Promise((r) => setTimeout(r, 1500));
-  const mail = emailsSince(tm).find((x) => x.subject.includes("Fan Makeover"));
+  const mail = emailsSince(tm).find((x) => x.subject.includes("New lead: Fan Makeover") && !x.subject.startsWith("Re:"));
   ok(mail && /₹1,800 off: client pays ₹4,199 instead of ₹5,999/.test(mail.raw), "lead email: ₹1,800 off, client pays ₹4,199 instead of ₹5,999");
 
   const f = await newLead({ name: "Fan Dfy", referral: inf.code, plan: "done-for-you", email: "fan.dfy@example.com" });
@@ -711,6 +711,141 @@ console.log("Influencer friend discount (30% off)");
   const after0 = await newLead({ name: "After Zero", referral: inf.code, plan: "makeover", email: "after.zero@example.com" });
   ok(after0.discount === 200 && after0.pay.amount === 5799, "new friend after setting 0: ₹200 off (₹5,799)");
   await admin("partner-rate", { referrer_id: p.id, pct: 20 });
+}
+
+// ---------- 11g. Lokesh offer: code LOKESH, /lokesh short link, no commission, 30% off, end date (12 Dec 2026) ----------
+console.log("Lokesh offer (LOKESH, /lokesh, 0% commission, end date)");
+{
+  const signUp = async (name) => {
+    const ph = phone(), email = name.toLowerCase().replace(/\s+/g, ".") + "@example.com";
+    const j = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ name, phone: ph, upi_phone: ph, email, upi_same: "on" }) })).json();
+    return { ...j, phone: ph, email };
+  };
+  const leadRow = (id) => sqlLocal("SELECT discount_inr, commission_inr, commission_status, paid_amount, lead_source, referral_note FROM leads WHERE id = " + Number(id))[0] || {};
+  const partnerRow = async (code) => ((await admin("partners")).partners || []).find((x) => x.code === code);
+  const zohoAmount = (p) => JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${p.checkout.split("/hostedcheckout/")[1]}'`)[0].body).amount;
+  const lookup = async (code) => (await get("/api/ref?code=" + encodeURIComponent(code))).json();
+  const statsOf = async (who) => (await fetch(BASE + "/api/referrer/stats", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN }, body: JSON.stringify({ phone: who.phone, email: who.email }) })).json();
+  const offer = (id, ends) => admin("partner-offer", { referrer_id: id, ends });
+  const setCode = (id, code) => admin("partner-code", { referrer_id: id, code });
+
+  sqlLocal("DELETE FROM referrers WHERE code = 'LOKESH'");
+  let r = await get("/lokesh");
+  ok(r.status === 302 && new URL(loc(r), BASE).pathname === "/" && !loc(r).includes("ref="), "/lokesh before Lokesh exists: goes to the home page, no error (" + r.status + " → " + loc(r) + ")");
+
+  const lok = await signUp("Lokesh Patel");
+  const other = await signUp("Lokesh Kumar");
+  ok(lok.ok && /^LOK[2-9]{3,5}$/.test(lok.code), "Lokesh signs up normally and gets " + lok.code);
+  let p = await partnerRow(lok.code);
+
+  for (const [bad, why] of [["BLOG", "website word"], ["LK", "too short"], ["123LOK", "numbers first"], ["LOK-ESH", "symbol"], ["LOKESH1234", "4 numbers"], ["", "empty"], [null, "missing"]]) {
+    ok(!(await setCode(p.id, bad)).ok, "code " + JSON.stringify(bad) + " (" + why + ") is refused");
+  }
+  const clash = await setCode(p.id, other.code);
+  ok(!clash.ok && /already has the code/.test(clash.error || ""), "another partner's code is refused (" + clash.error + ")");
+  const sc = await setCode(p.id, "lokesh");
+  ok(sc.ok && sc.code === "LOKESH" && sc.old_code === lok.code && sc.short_link === true, "admin changes the code to LOKESH (typed in small letters)");
+  ok((await setCode(p.id, "LOKESH")).ok, "saving the same code again is fine");
+  ok(!(await lookup(lok.code)).ok, "old code " + lok.code + " no longer works");
+  ok((await lookup("lokesh")).ok && (await lookup("Lokesh")).code === "LOKESH", "visitors can type lokesh / Lokesh / LOKESH");
+  const steal = await setCode((await partnerRow(other.code)).id, "LOKESH");
+  ok(!steal.ok && /already has the code LOKESH/.test(steal.error || ""), "nobody else can take LOKESH (" + steal.error + ")");
+
+  ok((await admin("partner-rate", { referrer_id: p.id, pct: 0 })).ok, "admin sets Lokesh's rate to 0 (no commission)");
+  ok((await admin("partner-discount", { referrer_id: p.id, pct: 30 })).ok, "admin sets friend discount 30%");
+  p = await partnerRow("LOKESH");
+  ok(p.commission_pct === 0 && p.discount_pct === 30 && p.short_link === true && !p.offer_ends, "admin list: LOKESH, 0% rate, friends 30% off, short link on, no end date");
+
+  for (const path of ["/lokesh", "/lokesh/", "/Lokesh", "/LOKESH", "/LOKESH/"]) {
+    r = await get(path);
+    const to = new URL(loc(r), BASE);
+    ok(r.status === 302 && to.pathname === "/" && to.searchParams.get("ref") === "LOKESH", path + " → home page with LOKESH filled in");
+  }
+  r = await get("/lokesh?utm_source=instagram&utm_medium=reel&ref=EVIL");
+  let to = new URL(loc(r), BASE);
+  ok(to.searchParams.get("ref") === "LOKESH" && to.searchParams.get("utm_source") === "instagram" && to.searchParams.get("utm_medium") === "reel", "/lokesh keeps Instagram tracking tags and can't be pointed at another code");
+  ok((await get("/lokesh", { method: "HEAD" })).status === 302, "link previews (HEAD) get the same redirect");
+  ok((r.headers.get("cache-control") || "").includes("no-store"), "short link isn't cached (turning the offer off works at once)");
+  const home = await get(loc(await get("/lokesh")));
+  ok(home.status === 200 && (await home.text()).includes("data-ref-input"), "the page it opens loads (200) and has the form");
+  ok((await get("/lokeshh")).status === 404 && (await get("/blog/")).status === 200, "other addresses are unaffected");
+
+  const look = await lookup("LOKESH");
+  ok(look.discount_pct === 30 && look.discount.makeover === 1800 && look.discount["done-for-you"] === 2700 && !look.offer_ended, "code check: 30% off (₹1,800 / ₹2,700)");
+
+  const tm = Date.now() - 500;
+  const m = await newLead({ name: "Lokesh Fan One", referral: "lokesh", plan: "makeover", email: "lok.fan1@example.com" });
+  let d = leadRow(m.id);
+  ok(m.source === "referral" && m.pay.amount === 4199 && d.discount_inr === 1800, "Profile Makeover with LOKESH: pays ₹4,199");
+  ok(!d.commission_inr && !d.commission_status, "no commission recorded for Lokesh");
+  const pm = await payThrough(m.pay_url, "success");
+  d = leadRow(m.id);
+  ok(zohoAmount(pm) === 4199 && pm.final.includes("/welcome/") && d.paid_amount === 4199 && !d.commission_inr, "Zoho charges ₹4,199, payment succeeds, still ₹0 commission");
+  await new Promise((res) => setTimeout(res, 1500));
+  const mail = emailsSince(tm).find((x) => x.subject.includes("New lead: Lokesh Fan One") && !x.subject.startsWith("Re:"));
+  ok(mail && /None \(this partner takes no commission\)/.test(mail.raw) && /₹1,800 off: client pays ₹4,199/.test(mail.raw), "lead email: no commission, ₹1,800 off → ₹4,199");
+  const f = await newLead({ name: "Lokesh Fan Two", referral: "LOKESH", plan: "done-for-you", email: "lok.fan2@example.com" });
+  const pf = await payThrough(f.pay_url, "success");
+  ok(f.pay.amount === 6299 && zohoAmount(pf) === 6299 && !leadRow(f.id).commission_inr, "Done-For-You with LOKESH: ₹6,299 charged, ₹0 commission");
+  p = await partnerRow("LOKESH");
+  ok(p.referred === 2 && p.paid_clients === 0 && p.due_inr === 0, "admin: Lokesh referred 2, nothing due (no commission)");
+  let st = await statsOf(lok);
+  ok(st.ok && st.code === "LOKESH" && st.stats.rate_pct === 0 && st.stats.friend_discount_pct === 30 && st.stats.referred === 2, "Lokesh's own dashboard: code LOKESH, 2 referred, friends 30% off, no commission");
+
+  // ----- End date -----
+  for (const [bad, why] of [[new Date(Date.now() - 60e3).toISOString(), "in the past"], ["garbage", "not a date"], [new Date(Date.now() + 400 * 864e5).toISOString(), "more than a year"], [12345, "a number"], ["", "empty text"], ["x".repeat(60), "too long"]]) {
+    ok(!(await offer(p.id, bad)).ok, "end date " + why + " is refused");
+  }
+  const in3 = new Date(Date.now() + 3 * 864e5);
+  const o3 = await offer(p.id, in3.toISOString());
+  ok(o3.ok && Math.abs(Date.parse(o3.offer_ends) - in3.getTime()) < 1000 && !o3.offer_ended, "admin sets the offer to end in 3 days");
+  const l3 = await lookup("LOKESH");
+  ok(l3.discount_pct === 30 && l3.offer_ends === o3.offer_ends, "during the offer: still 30%, and the end time is shown to the form");
+  const before = await newLead({ name: "Lokesh Fan Three", referral: "LOKESH", plan: "makeover", email: "lok.fan3@example.com" });
+  ok(before.pay.amount === 4199, "friend during the offer: ₹4,199");
+
+  const en = await offer(p.id, "now");
+  ok(en.ok && en.offer_ended === true, "admin presses End offer now");
+  const le = await lookup("lokesh");
+  ok(le.ok && le.offer_ended === true && le.discount_pct === 0 && le.discount.makeover === 0 && le.discount["done-for-you"] === 0, "after the end: code still recognised, but 0 discount and 'offer ended'");
+  const late = await newLead({ name: "Lokesh Late Fan", referral: "LOKESH", plan: "makeover", email: "lok.late@example.com" });
+  d = leadRow(late.id);
+  ok(late.source === "referral" && !late.discount && late.pay.amount === 5999 && d.discount_inr === 0, "friend after the end: full ₹5,999 (still counted as Lokesh's referral)");
+  ok(/offer had ended/.test(d.referral_note || ""), "lead note tells you the offer had ended");
+  const lateDfy = await newLead({ name: "Lokesh Late Dfy", referral: "LOKESH", plan: "done-for-you", email: "lok.latedfy@example.com" });
+  ok(lateDfy.pay.amount === 8999, "Done-For-You after the end: full ₹8,999 (not even the normal ₹300)");
+  const pb = await payThrough(before.pay_url, "success");
+  ok(zohoAmount(pb) === 4199, "a friend who filled the form BEFORE the end still pays the ₹4,199 they were shown");
+  r = await get("/lokesh");
+  ok(r.status === 302 && new URL(loc(r), BASE).searchParams.get("ref") === "LOKESH", "/lokesh still opens the site after the end (form explains the offer ended)");
+  p = await partnerRow("LOKESH");
+  ok(p.offer_ended === true, "admin card shows 'Offer ended'");
+  st = await statsOf(lok);
+  ok(st.stats.friend_discount_pct === 0 && st.stats.offer_ended === true, "Lokesh's dashboard: offer ended");
+
+  const rs = await offer(p.id, null);
+  ok(rs.ok && rs.offer_ends === null, "admin removes the end date (offer back on, no end)");
+  const lr = await lookup("LOKESH");
+  ok(lr.discount_pct === 30 && !lr.offer_ended && !lr.offer_ends, "offer is back: 30%, no end time");
+  const again = await newLead({ name: "Lokesh Fan Again", referral: "LOKESH", plan: "done-for-you", email: "lok.again@example.com" });
+  ok(again.pay.amount === 6299, "friend after restarting: ₹6,299");
+
+  // ----- Normal partners untouched -----
+  const ol = await newLead({ name: "Kumar Fan", referral: other.code, plan: "makeover", email: "kumar.fan@example.com" });
+  ok(ol.pay.amount === 5799 && leadRow(ol.id).commission_inr === 1200, "another partner: still ₹200 off and 20% commission");
+
+  // ----- Security -----
+  const anonC = await get("/api/admin/partner-code", { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, "X-Test-Real-Login": "1" }, body: JSON.stringify({ referrer_id: p.id, code: "HACKER" }) });
+  const anonO = await get("/api/admin/partner-offer", { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, "X-Test-Real-Login": "1" }, body: JSON.stringify({ referrer_id: p.id, ends: "now" }) });
+  ok(anonC.status === 403 && anonO.status === 403, "not signed in: code and offer changes refused (" + anonC.status + ", " + anonO.status + ")");
+  const evil = await get("/api/admin/partner-offer", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: JSON.stringify({ referrer_id: p.id, ends: "now" }) });
+  ok(evil.status === 403, "offer change from another website blocked (" + evil.status + ")");
+  ok((await get("/api/admin/partner-code")).status >= 400 && (await get("/api/admin/partner-offer")).status >= 400, "opening these addresses directly changes nothing");
+  ok(!(await offer(999999, null)).ok && !(await setCode(999999, "ZZZTOP")).ok && !(await offer("abc", null)).ok, "unknown partner ids refused");
+  p = await partnerRow("LOKESH");
+  ok(p && p.code === "LOKESH" && !p.offer_ended && p.commission_pct === 0 && p.discount_pct === 30, "after all refused attempts Lokesh is unchanged");
+  ok(!JSON.stringify(await lookup("LOKESH")).match(/9\d{9}|@|commission/), "public code check never shows phone, email or commission");
 }
 
 // ---------- 12. Misc ----------

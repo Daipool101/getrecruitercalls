@@ -13,10 +13,12 @@
  */
 
 export const REFERRAL_RATE = 0.2;
-// Per-partner commission rate in whole percent (referrers.commission_pct). Default 20; the owner may set 5-50 on /admin/.
-export const DEFAULT_RATE_PCT = 20, MIN_RATE_PCT = 5, MAX_RATE_PCT = 50;
-/** A partner's rate in %: a stored whole number in range, otherwise the default 20. */
+// Per-partner commission rate in whole percent (referrers.commission_pct). Default 20; the owner may set 0-50 on /admin/
+// (0 = no commission, e.g. an influencer who only wants a discount for followers, 12 Dec 2026).
+export const DEFAULT_RATE_PCT = 20, MIN_RATE_PCT = 0, MAX_RATE_PCT = 50;
+/** A partner's rate in %: a stored whole number in range, otherwise the default 20. Empty / missing → 20, never 0. */
 export function ratePct(v) {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return DEFAULT_RATE_PCT;
   const n = Number(v);
   return Number.isInteger(n) && n >= MIN_RATE_PCT && n <= MAX_RATE_PCT ? n : DEFAULT_RATE_PCT;
 }
@@ -40,6 +42,19 @@ export function discountFor(plan, pct = 0) {
   const p = discountPct(pct);
   return p ? Math.round((price * p) / 100) : REFERRAL_DISCOUNT[plan] || 0;
 }
+/**
+ * Limited-time offer (12 Dec 2026): referrers.offer_ends = ISO time (UTC) or NULL (no end). After that moment the
+ * partner's code still credits them, but friends get NO discount ("offer has ended"). Owner sets / removes / ends it now
+ * on /admin/. Bad stored values count as "no end" only if empty; anything unparseable counts as ended (safe side).
+ */
+export function offerEnded(endsAt, now = Date.now()) {
+  if (endsAt === null || endsAt === undefined || endsAt === "") return false;
+  const t = Date.parse(endsAt);
+  return !Number.isFinite(t) || now >= t;
+}
+/** The friend's discount for this partner and plan right now: 0 once their offer has ended. */
+export const friendDiscount = (plan, partner, now = Date.now()) =>
+  partner && offerEnded(partner.offer_ends, now) ? 0 : discountFor(plan, partner ? partner.discount_pct : 0);
 /** { makeover: ₹, "done-for-you": ₹ } for a partner's discount %. */
 export const discountsFor = (pct = 0) => Object.fromEntries(Object.keys(PLAN_PRICES).map((p) => [p, discountFor(p, pct)]));
 /**
@@ -143,6 +158,28 @@ export function normalizeCode(s) {
   return isNameDigitCode(t) || isRandomCode(t) || /^[A-Z]{2,12}\d{0,3}$/.test(t) ? t : "";
 }
 
+/**
+ * Custom code the owner gives a partner on /admin/ (e.g. LOKESH for an influencer): 3-12 letters, then up to 3 digits.
+ * Returns the code in capitals, or "" if not allowed. Words used by the website itself are refused.
+ */
+export const RESERVED_CODES = new Set(["API", "ADMIN", "BLOG", "PRICING", "FAQ", "ABOUT", "CONTACT", "REFER", "TERMS", "PRIVACY",
+  "PAYMENT", "WELCOME", "THANKYOU", "CSS", "JS", "IMG", "FAVICON", "ROBOTS", "SITEMAP", "LLMS", "TEST", "NULL", "UNDEFINED"]);
+export function customCode(s) {
+  const t = String(s || "").trim().toUpperCase();
+  return /^[A-Z]{3,12}[0-9]{0,3}$/.test(t) && !RESERVED_CODES.has(t) && normalizeCode(t) === t ? t : "";
+}
+/**
+ * Short links: getshortlisted.in/lokesh opens the site with that partner's code filled in. Each one must ALSO be listed
+ * in wrangler.jsonc → assets.run_worker_first (a unit test checks this), because only listed paths reach the Worker.
+ */
+export const SHORT_LINK_CODES = ["LOKESH"];
+/** "/lokesh", "/Lokesh/", "/LOKESH" → "LOKESH" if it is a short-link code; otherwise "". */
+export function shortLinkCode(pathname) {
+  const m = /^\/([A-Za-z0-9]{3,15})\/?$/.exec(String(pathname || ""));
+  const c = m ? m[1].toUpperCase() : "";
+  return SHORT_LINK_CODES.includes(c) ? c : "";
+}
+
 /** Collapse whitespace, strip control characters, cap length. */
 export function cleanReferralInput(s) {
   return String(s || "").replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -166,7 +203,7 @@ export const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
  * @param plan         the lead's chosen plan id
  * @returns {{ source, referrer, note, commission }}
  */
-export function classifyReferral({ input, byCode = null, byName = [], sameBaseCount = 0, leadPhone = "", plan = "" }) {
+export function classifyReferral({ input, byCode = null, byName = [], sameBaseCount = 0, leadPhone = "", plan = "", now = Date.now() }) {
   if (!input) return { source: SOURCE.ORGANIC, referrer: null, note: "", commission: 0 };
 
   let referrer = null;
@@ -188,5 +225,6 @@ export function classifyReferral({ input, byCode = null, byName = [], sameBaseCo
   if (leadLocal && localMobile(referrer.phone) === leadLocal) {
     return { source: SOURCE.SELF, referrer, note: "Partner referred themselves, no commission.", commission: 0 };
   }
-  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan, referrer.commission_pct), discount: discountFor(plan, referrer.discount_pct) };
+  if (offerEnded(referrer.offer_ends, now)) note = (note ? note + " " : "") + "This partner's offer had ended: no discount.";
+  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan, referrer.commission_pct), discount: friendDiscount(plan, referrer, now) };
 }

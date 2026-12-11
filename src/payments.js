@@ -24,7 +24,7 @@
  *   Worker stores it (encrypted) in D1. ZOHO_REFRESH_TOKEN secret is used instead if it is set.
  *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
  */
-import { PLAN_PRICES, safeDiscount, discountPct, MAX_DISCOUNT_PCT, commissionFor, ratePct, MIN_RATE_PCT, MAX_RATE_PCT } from "./referral.js";
+import { PLAN_PRICES, safeDiscount, discountPct, MAX_DISCOUNT_PCT, customCode, offerEnded, SHORT_LINK_CODES, commissionFor, ratePct, MIN_RATE_PCT, MAX_RATE_PCT } from "./referral.js";
 import { readResume, migrateResumes } from "./resumes.js";
 
 export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
@@ -763,7 +763,7 @@ export function createPayments(deps) {
     }
     // Referral partners: list with totals, set a partner's rate (e.g. 30% for an influencer), mark their due amount as paid.
     if (path === "/partners" && request.method === "GET") {
-      const rows = await env.DB.prepare(`SELECT r.id, r.created_at, r.code, r.name, r.phone, r.upi_phone, r.email, r.commission_pct, r.discount_pct,
+      const rows = await env.DB.prepare(`SELECT r.id, r.created_at, r.code, r.name, r.phone, r.upi_phone, r.email, r.commission_pct, r.discount_pct, r.offer_ends,
           COUNT(l.id) AS referred,
           COALESCE(SUM(CASE WHEN l.commission_status IN ('earned','paid') THEN 1 ELSE 0 END), 0) AS paid_clients,
           COALESCE(SUM(CASE WHEN l.commission_status = 'earned' THEN l.commission_inr ELSE 0 END), 0) AS due_inr,
@@ -772,7 +772,8 @@ export function createPayments(deps) {
         FROM referrers r LEFT JOIN leads l ON l.referrer_id = r.id AND l.lead_source = 'referral'
         GROUP BY r.id ORDER BY r.id DESC LIMIT 1000`).all();
       return json({ ok: true, min_pct: MIN_RATE_PCT, max_pct: MAX_RATE_PCT, max_discount_pct: MAX_DISCOUNT_PCT,
-        partners: (rows.results || []).map((p) => ({ ...p, commission_pct: ratePct(p.commission_pct), discount_pct: discountPct(p.discount_pct) })) });
+        partners: (rows.results || []).map((p) => ({ ...p, commission_pct: ratePct(p.commission_pct), discount_pct: discountPct(p.discount_pct),
+          offer_ended: offerEnded(p.offer_ends), short_link: SHORT_LINK_CODES.includes(p.code) })) });
     }
     if (path === "/partner-rate" && request.method === "POST") {
       const id = Number(input.referrer_id), pct = Number(input.pct);
@@ -806,6 +807,43 @@ export function createPayments(deps) {
       await env.DB.prepare("UPDATE referrers SET discount_pct = ?2 WHERE id = ?1").bind(id, pct).run();
       console.log(`partner discount: ${p.code} ${discountPct(p.discount_pct)}% -> ${pct}% by ${who}`);
       return json({ ok: true, referrer_id: id, pct });
+    }
+    // Limited-time offer: ends = an ISO time (future, max 1 year), "now" (end it now) or null (no end date).
+    if (path === "/partner-offer" && request.method === "POST") {
+      const id = Number(input.referrer_id);
+      if (!Number.isInteger(id) || id <= 0) return json({ ok: false, error: "Unknown partner." }, 422);
+      let ends = null;
+      if (input.ends === "now") ends = new Date().toISOString();
+      else if (input.ends !== null) {
+        const t = typeof input.ends === "string" && input.ends.length <= 40 ? Date.parse(input.ends) : NaN;
+        if (!Number.isFinite(t) || t <= Date.now() || t > Date.now() + 366 * 864e5) {
+          return json({ ok: false, error: "Pick an end date and time in the future (within one year)." }, 422);
+        }
+        ends = new Date(t).toISOString();
+      }
+      const p = await env.DB.prepare("SELECT id, code, offer_ends FROM referrers WHERE id = ?1").bind(id).first();
+      if (!p) return json({ ok: false, error: "Partner not found." }, 404);
+      await env.DB.prepare("UPDATE referrers SET offer_ends = ?2 WHERE id = ?1").bind(id, ends).run();
+      console.log(`partner offer: ${p.code} ends ${p.offer_ends || "never"} -> ${ends || "never"} by ${who}`);
+      return json({ ok: true, referrer_id: id, offer_ends: ends, offer_ended: offerEnded(ends) });
+    }
+    // Custom code (e.g. LOKESH for an influencer). The old code stops working; earlier referrals stay with the partner.
+    if (path === "/partner-code" && request.method === "POST") {
+      const id = Number(input.referrer_id), code = customCode(input.code);
+      if (!Number.isInteger(id) || id <= 0) return json({ ok: false, error: "Unknown partner." }, 422);
+      if (!code) return json({ ok: false, error: "Code must be 3-12 letters, then up to 3 numbers (e.g. LOKESH or LOKESH30), and not a website word like BLOG." }, 422);
+      const p = await env.DB.prepare("SELECT id, code FROM referrers WHERE id = ?1").bind(id).first();
+      if (!p) return json({ ok: false, error: "Partner not found." }, 404);
+      if (p.code === code) return json({ ok: true, referrer_id: id, code, short_link: SHORT_LINK_CODES.includes(code) });
+      const taken = await env.DB.prepare("SELECT id FROM referrers WHERE code = ?1").bind(code).first();
+      if (taken) return json({ ok: false, error: "Another partner already has the code " + code + "." }, 409);
+      try {
+        await env.DB.prepare("UPDATE referrers SET code = ?2, code_base = ?3 WHERE id = ?1").bind(id, code, code.replace(/\d+$/, "")).run();
+      } catch (err) {
+        return json({ ok: false, error: "Another partner already has the code " + code + "." }, 409); // UNIQUE(code) race
+      }
+      console.log(`partner code: ${p.code} -> ${code} by ${who}`);
+      return json({ ok: true, referrer_id: id, code, old_code: p.code, short_link: SHORT_LINK_CODES.includes(code) });
     }
     if (path === "/partner-paid" && request.method === "POST") {
       const id = Number(input.referrer_id);

@@ -21,7 +21,7 @@
  */
 import { EmailMessage } from "cloudflare:email";
 import {
-  SOURCE, SOURCE_LABEL, REFERRAL_RATE, PLAN_PRICES, discountsFor, discountPct, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr, ratePct,
+  SOURCE, SOURCE_LABEL, REFERRAL_RATE, PLAN_PRICES, discountsFor, discountPct, offerEnded, shortLinkCode, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr, ratePct,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
 import { storeResume, migrateResumes } from "./resumes.js";
@@ -45,6 +45,9 @@ const FILE_TYPES = {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Short link: /lokesh → the home page with that partner's code filled in (only paths listed in run_worker_first get here).
+    const short = shortLinkCode(url.pathname);
+    if (short && (request.method === "GET" || request.method === "HEAD")) return handleShortLink(url, env, short);
     let res = url.pathname.startsWith("/api/") ? await payments.route(request, env, ctx, url) : null;
     if (res) {
       // handled by src/payments.js
@@ -259,13 +262,13 @@ async function resolveReferral(env, lead) {
     try {
       const code = normalizeCode(input);
       if (code) {
-        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct FROM referrers WHERE code = ?1").bind(code).first();
+        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct, offer_ends FROM referrers WHERE code = ?1").bind(code).first();
         const base = code.replace(/\d+$/, "");
         const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrers WHERE code_base = ?1").bind(base).first();
         sameBaseCount = row ? row.n : 0;
       }
       if (!byCode) {
-        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
+        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct, offer_ends FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
         byName = (r && r.results) || [];
       }
     } catch (err) {
@@ -290,14 +293,35 @@ async function handleRefLookup(url, env) {
   if (!code) return json({ ok: false }, 404);
   try {
     await ensureSchema(env);
-    const r = await env.DB.prepare("SELECT code, name, discount_pct FROM referrers WHERE code = ?1").bind(code).first();
+    const r = await env.DB.prepare("SELECT code, name, discount_pct, offer_ends FROM referrers WHERE code = ?1").bind(code).first();
     if (!r) return json({ ok: false }, 404);
+    const first_name = String(r.name).split(" ")[0];
+    // Limited-time offer over: the code is still real (credits the partner), but there is no discount.
+    if (offerEnded(r.offer_ends)) return json({ ok: true, code: r.code, first_name, discount: { makeover: 0, "done-for-you": 0 }, discount_pct: 0, offer_ended: true });
     const pct = discountPct(r.discount_pct); // 0 = standard ₹200 / ₹300
-    return json({ ok: true, code: r.code, first_name: String(r.name).split(" ")[0], discount: discountsFor(pct), discount_pct: pct });
+    return json({ ok: true, code: r.code, first_name, discount: discountsFor(pct), discount_pct: pct, ...(r.offer_ends ? { offer_ends: r.offer_ends } : {}) });
   } catch (err) {
     console.error("ref lookup failed", err);
     return json({ ok: false }, 500);
   }
+}
+
+/** /lokesh → /?ref=LOKESH (keeps utm_* etc. from the link). Unknown or deleted partner → plain home page, never an error. */
+async function handleShortLink(url, env, code) {
+  let target = "/";
+  try {
+    await ensureSchema(env);
+    const r = await env.DB.prepare("SELECT code FROM referrers WHERE code = ?1").bind(code).first();
+    if (r) {
+      const q = new URLSearchParams(url.search);
+      q.delete("ref");
+      q.set("ref", r.code);
+      target = "/?" + q.toString();
+    }
+  } catch (err) {
+    console.error("short link failed", err);
+  }
+  return new Response(null, { status: 302, headers: { Location: new URL(target, url).toString(), "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }
 
 async function handleReferrer(request, env, ctx) {
@@ -449,11 +473,11 @@ async function handlePartnerStats(request, env) {
   const email = clean(data.email, MAX.email).toLowerCase();
   if (!phone || !EMAIL_RE.test(email)) return json({ ok: false, error: "Enter the mobile number and email you joined with." }, 422);
   await ensureSchema(env);
-  const r = await env.DB.prepare("SELECT id, code, name, email, commission_pct, discount_pct FROM referrers WHERE phone = ?1").bind(phone).first();
+  const r = await env.DB.prepare("SELECT id, code, name, email, commission_pct, discount_pct, offer_ends FROM referrers WHERE phone = ?1").bind(phone).first();
   if (!r || String(r.email).toLowerCase() !== email) {
     return json({ ok: false, error: "No partner found with this mobile and email. Check both, or join below." }, 404);
   }
-  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), rate_pct: ratePct(r.commission_pct), stats: { ...(await partnerStats(env, r.id)), rate_pct: ratePct(r.commission_pct), friend_discount_pct: discountPct(r.discount_pct) } });
+  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), rate_pct: ratePct(r.commission_pct), stats: { ...(await partnerStats(env, r.id)), rate_pct: ratePct(r.commission_pct), friend_discount_pct: offerEnded(r.offer_ends) ? 0 : discountPct(r.discount_pct), offer_ended: offerEnded(r.offer_ends) } });
 }
 
 // All inboxes that get lead / partner emails: NOTIFY_TO plus NOTIFY_CC (both may be comma-separated), de-duplicated.
@@ -542,7 +566,7 @@ async function ensureSchema(env) {
   try {
     await env.DB.batch([
       env.DB.prepare("SELECT phone_local, commission_status, discount_inr FROM leads LIMIT 1"),
-      env.DB.prepare("SELECT id, commission_pct, discount_pct FROM referrers LIMIT 1"),
+      env.DB.prepare("SELECT id, commission_pct, discount_pct, offer_ends FROM referrers LIMIT 1"),
     ]);
     schemaReady = true;
     return;
@@ -582,6 +606,8 @@ async function ensureSchema(env) {
     try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN commission_pct INTEGER NOT NULL DEFAULT 20").run(); } catch {}
     // Per-partner friend discount % (migrations/0008, 11 Dec 2026). 0 = standard ₹200 / ₹300.
     try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN discount_pct INTEGER NOT NULL DEFAULT 0").run(); } catch {}
+    // Limited-time offer end (migrations/0009, 12 Dec 2026). NULL = no end.
+    try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN offer_ends TEXT").run(); } catch {}
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone_local, created_at)").run();
     schemaReady = true;
   } catch (err) {
@@ -710,7 +736,7 @@ const withLabels = (lead) => {
     source_label: SOURCE_LABEL[lead.lead_source] || "Organic",
     referrer_label: r ? `${r.name} · code ${r.code} · ${r.phone}` : "",
     referrer_upi: r && lead.lead_source === SOURCE.REFERRAL ? r.upi_phone : "",
-    commission_label: lead.commission_inr ? `${inr(lead.commission_inr)} (${lead.commission_pct || 20}% partner), pay after this client pays` : "",
+    commission_label: lead.commission_inr ? `${inr(lead.commission_inr)} (${lead.commission_pct || 20}% partner), pay after this client pays` : lead.lead_source === SOURCE.REFERRAL ? "None (this partner takes no commission)" : "",
     discount_label: lead.discount_inr ? `${inr(lead.discount_inr)} off: client pays ${inr((PLAN_PRICES[lead.plan] || 0) - lead.discount_inr)} instead of ${inr(PLAN_PRICES[lead.plan] || 0)}` : "",
     referral_typed: lead.lead_source === SOURCE.UNVERIFIED ? lead.referral_input : "",
   };

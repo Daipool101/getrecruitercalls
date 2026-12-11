@@ -16,8 +16,8 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    // Only /api/* hits the Worker code; every other request is served straight from static assets (fast + cheap).
-    "run_worker_first": ["/api/*"]
+    // Only /api/* (and short links like /lokesh, see src/referral.js SHORT_LINK_CODES) hits the Worker code; every other request is served straight from static assets (fast + cheap).
+    "run_worker_first": ["/api/*", "/lokesh", "/lokesh/", "/Lokesh", "/Lokesh/", "/LOKESH", "/LOKESH/"]
   },
 
   // The old free *.workers.dev address and per-version preview URLs are OFF: they served duplicate copies

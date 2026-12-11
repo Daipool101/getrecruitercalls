@@ -153,27 +153,40 @@
 
     // Referral partners: rate (default 20%, e.g. 30% for an influencer) + "mark as paid".
     var plist = $("[data-partners-list]"), pmeta = $("[data-partners-meta]"), psearch = $("[data-partners-search]"), partners = [], limits = { min: 5, max: 50, maxDisc: 50 };
+    var when = function (d) { return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
+    var localInput = function (d) { var z = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes()); };
     var rupees = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
     var renderPartners = function () {
       var q = (psearch.value || "").trim().toLowerCase();
       var rows = partners.filter(function (p) { return !q || [p.name, p.code, p.phone, p.upi_phone].join(" ").toLowerCase().indexOf(q) >= 0; });
       plist.innerHTML = rows.map(function (p) {
         var special = Number(p.commission_pct) !== 20, disc = Number(p.discount_pct) || 0;
-        return '<div class="card admin-card partner-card"><h3>' + esc(p.name) + ' <small>' + esc(p.code) + '</small> <span class="rate-badge' + (special ? " rate-special" : "") + '">' + esc(p.commission_pct) + '%</span>' + (disc ? ' <span class="rate-badge rate-special">Friends ' + disc + '% off</span>' : '') + '</h3>' +
+        var ends = p.offer_ends ? new Date(p.offer_ends) : null, ended = !!p.offer_ended;
+        var offerBadge = ended ? ' <span class="rate-badge rate-ended">Offer ended</span>'
+          : ends ? ' <span class="rate-badge rate-special">Ends ' + esc(when(ends)) + '</span>' : '';
+        var link = p.short_link ? location.origin + "/" + String(p.code).toLowerCase() : location.origin + "/?ref=" + encodeURIComponent(p.code);
+        return '<div class="card admin-card partner-card"><h3>' + esc(p.name) + ' <small>' + esc(p.code) + '</small> <span class="rate-badge' + (special ? " rate-special" : "") + '">' + (Number(p.commission_pct) === 0 ? "No commission" : esc(p.commission_pct) + "%") + '</span>' + (disc && !ended ? ' <span class="rate-badge rate-special">Friends ' + disc + '% off</span>' : '') + offerBadge + '</h3>' +
           "<p>📞 " + esc(p.phone) + " · UPI " + esc(p.upi_phone) + " · ✉️ " + esc(p.email) + " · joined " + esc(String(p.created_at || "").slice(0, 10)) + "</p>" +
+          "<p>Share link: <b>" + esc(link) + "</b></p>" +
           "<p>Referred <b>" + esc(p.referred) + "</b> · Paid <b>" + esc(p.paid_clients) + "</b> · <b>Due now " + rupees(p.due_inr) + "</b> · Paid out " + rupees(p.paid_out_inr) + " · Waiting (not paid yet) " + rupees(p.potential_inr) + "</p>" +
           '<p class="admin-actions"><label class="rate-field">Rate <input type="number" inputmode="numeric" min="' + limits.min + '" max="' + limits.max + '" step="1" value="' + esc(p.commission_pct) + '" data-rate="' + p.id + '"> %</label>' +
           '<button class="btn btn-sm btn-dark" data-pact="rate" data-id="' + p.id + '">Save rate</button>' +
           '<label class="rate-field">Friend discount <input type="number" inputmode="numeric" min="0" max="' + limits.maxDisc + '" step="1" value="' + disc + '" data-disc="' + p.id + '"> %</label>' +
           '<button class="btn btn-sm btn-dark" data-pact="disc" data-id="' + p.id + '">Save discount</button>' +
           (Number(p.due_inr) > 0 ? '<button class="btn btn-sm btn-outline" data-pact="paid" data-id="' + p.id + '" data-due="' + esc(p.due_inr) + '" data-name="' + esc(p.name) + '">Mark ' + rupees(p.due_inr) + " as paid</button>" : "") +
+          '</p><p class="admin-actions"><label class="rate-field">Code <input type="text" maxlength="15" autocomplete="off" spellcheck="false" value="' + esc(p.code) + '" data-code="' + p.id + '" class="code-input"></label>' +
+          '<button class="btn btn-sm btn-dark" data-pact="code" data-id="' + p.id + '">Save code</button>' +
+          '</p><p class="admin-actions"><label class="rate-field">Offer ends <input type="datetime-local" value="' + esc(ends && !ended ? localInput(ends) : "") + '" data-ends="' + p.id + '" class="ends-input"></label>' +
+          '<button class="btn btn-sm btn-dark" data-pact="ends" data-id="' + p.id + '">Save end date</button>' +
+          (ends && !ended ? '<button class="btn btn-sm btn-outline" data-pact="endnow" data-id="' + p.id + '" data-name="' + esc(p.name) + '">End offer now</button>' : "") +
+          (ends ? '<button class="btn btn-sm btn-outline" data-pact="noend" data-id="' + p.id + '">' + (ended ? "Restart offer (no end date)" : "Remove end date") + "</button>" : "") +
           '</p><p class="note-small" data-pmsg="' + p.id + '" role="status"></p></div>';
       }).join("") || (partners.length ? "<p>No partner matches your search.</p>" : "<p>No referral partners yet.</p>");
     };
     var loadPartners = function () {
       getJSON("/api/admin/partners").then(function (j) {
         if (!j.ok) { pmeta.textContent = j.error || "Could not load partners."; return; }
-        partners = j.partners || []; limits = { min: j.min_pct || 5, max: j.max_pct || 50, maxDisc: j.max_discount_pct || 50 };
+        partners = j.partners || []; limits = { min: typeof j.min_pct === "number" ? j.min_pct : 5, max: j.max_pct || 50, maxDisc: j.max_discount_pct || 50 };
         var special = partners.filter(function (p) { return Number(p.commission_pct) !== 20; }).length;
         var discs = partners.filter(function (p) { return Number(p.discount_pct) > 0; }).length;
         pmeta.textContent = partners.length + " partner(s)" + (special ? " · " + special + " on a special rate" : "") + (discs ? " · " + discs + " with a special friend discount" : "");
@@ -195,6 +208,33 @@
             if (!j.ok) return say(j.error || "Could not save.", true);
             loadPartners();
             setTimeout(function () { var m = plist.querySelector('[data-pmsg="' + id + '"]'); if (m) { m.textContent = "Saved: " + pct + "% from now" + (j.pending_updated ? " (" + j.pending_updated + " unpaid referral(s) updated)" : "") + "."; m.style.color = "#1A7F4B"; } }, 400);
+          }).catch(function () { b.disabled = false; say("Network error.", true); });
+        }
+        var after = function (text) { loadPartners(); setTimeout(function () { var m = plist.querySelector('[data-pmsg="' + id + '"]'); if (m) { m.textContent = text; m.style.color = "#1A7F4B"; } }, 400); };
+        if (b.getAttribute("data-pact") === "code") {
+          var code = plist.querySelector('[data-code="' + id + '"]').value.trim().toUpperCase();
+          if (!/^[A-Z]{3,12}[0-9]{0,3}$/.test(code)) return say("Code: 3-12 letters, then up to 3 numbers (e.g. LOKESH).", true);
+          if (!confirm("Change this partner's code to " + code + "? Their old code and old link stop working.")) return;
+          b.disabled = true;
+          return post("partner-code", { referrer_id: id, code: code }).then(function (j) {
+            b.disabled = false;
+            if (!j.ok) return say(j.error || "Could not save.", true);
+            after("Saved: code is now " + j.code + "." + (j.short_link ? " Short link works: " + location.host + "/" + j.code.toLowerCase() : ""));
+          }).catch(function () { b.disabled = false; say("Network error.", true); });
+        }
+        if (b.getAttribute("data-pact") === "ends" || b.getAttribute("data-pact") === "endnow" || b.getAttribute("data-pact") === "noend") {
+          var act = b.getAttribute("data-pact"), endsVal = null;
+          if (act === "ends") {
+            var raw2 = plist.querySelector('[data-ends="' + id + '"]').value, d = raw2 ? new Date(raw2) : null;
+            if (!d || isNaN(d.getTime()) || d.getTime() <= Date.now()) return say("Pick a date and time in the future.", true);
+            endsVal = d.toISOString();
+          }
+          if (act === "endnow") { if (!confirm("End " + b.getAttribute("data-name") + "'s offer now? New visitors with this code get no discount.")) return; endsVal = "now"; }
+          b.disabled = true;
+          return post("partner-offer", { referrer_id: id, ends: endsVal }).then(function (j) {
+            b.disabled = false;
+            if (!j.ok) return say(j.error || "Could not save.", true);
+            after(act === "ends" ? "Saved: offer ends " + when(new Date(j.offer_ends)) + "." : act === "endnow" ? "Offer ended. New visitors with this code get no discount." : "Saved: no end date. The offer runs until you change it.");
           }).catch(function () { b.disabled = false; say("Network error.", true); });
         }
         if (b.getAttribute("data-pact") === "disc") {

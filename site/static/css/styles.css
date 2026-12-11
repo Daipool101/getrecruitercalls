@@ -1186,6 +1186,9 @@ a, button, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 .admin-search { width: 100%; max-width: 420px; margin: 12px 0 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
 .rate-badge { display: inline-block; font-size: .8rem; padding: 2px 8px; border-radius: 99px; background: #EEF2F8; color: #42506A; vertical-align: middle; }
 .rate-special { background: #E9F8EF; color: #1A7F4B; }
+.rate-ended { background: #FDECEC; color: #B42318; }
+.rate-field .code-input { width: 130px; text-transform: uppercase; }
+.rate-field .ends-input { width: auto; }
 .rate-field { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .rate-field input { width: 72px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 

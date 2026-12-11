@@ -310,6 +310,7 @@
       if (!CODE_RE.test(v)) { prices(null); return show("Thanks, we’ll match this with our partners. If it matches, your referral discount is applied at checkout.", "warn"); }
       lookup(v, function (j) {
         if (input.value.trim() !== v) return;
+        if (j && j.ok && j.offer_ended) { prices(null); return show(j.first_name + "’s offer with code " + j.code + " has ended. You can still continue at the normal price.", "warn"); }
         if (j && j.ok) {
           var d = j.discount || {};
           prices(d);
