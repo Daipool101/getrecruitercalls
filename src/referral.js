@@ -25,8 +25,31 @@ export const PLAN_PRICES = { makeover: 5999, "done-for-you": 8999 };
 // Friend's discount when a VERIFIED referral is used (owner's decision 6 Dec 2026). Keep in sync with site/config.mjs.
 // Partner commission stays 20% of the FULL plan price (commissionFor), not of the discounted amount.
 export const REFERRAL_DISCOUNT = { makeover: 200, "done-for-you": 300 };
-/** Discount in ₹ for this plan on a verified referral (0 for unknown plans). */
-export const discountFor = (plan) => REFERRAL_DISCOUNT[plan] || 0;
+// Special friend discount for an influencer (owner's decision 11 Dec 2026): referrers.discount_pct, set on /admin/.
+// 0 = the standard fixed amounts above; 1-50 = that % off the FULL plan price (30% → ₹1,800 / ₹2,700 off).
+export const MAX_DISCOUNT_PCT = 50;
+/** A partner's friend-discount % : a stored whole number 1-50, otherwise 0 (= standard ₹200 / ₹300). */
+export function discountPct(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_DISCOUNT_PCT ? n : 0;
+}
+/** Discount in ₹ for this plan on a verified referral (0 for unknown plans). pct from discountPct; 0 = standard. */
+export function discountFor(plan, pct = 0) {
+  const price = PLAN_PRICES[plan];
+  if (!price) return 0;
+  const p = discountPct(pct);
+  return p ? Math.round((price * p) / 100) : REFERRAL_DISCOUNT[plan] || 0;
+}
+/** { makeover: ₹, "done-for-you": ₹ } for a partner's discount %. */
+export const discountsFor = (pct = 0) => Object.fromEntries(Object.keys(PLAN_PRICES).map((p) => [p, discountFor(p, pct)]));
+/**
+ * A discount the SERVER stored on a lead, checked again before charging: a whole number of rupees, more than 0 and no
+ * more than MAX_DISCOUNT_PCT of the plan price. Anything else → 0 (full price). Never trust a browser value.
+ */
+export function safeDiscount(plan, inr) {
+  const price = PLAN_PRICES[plan], n = Number(inr);
+  return price && Number.isInteger(n) && n > 0 && n <= Math.round((price * MAX_DISCOUNT_PCT) / 100) ? n : 0;
+}
 
 export const SOURCE = {
   ORGANIC: "organic",
@@ -165,5 +188,5 @@ export function classifyReferral({ input, byCode = null, byName = [], sameBaseCo
   if (leadLocal && localMobile(referrer.phone) === leadLocal) {
     return { source: SOURCE.SELF, referrer, note: "Partner referred themselves, no commission.", commission: 0 };
   }
-  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan, referrer.commission_pct), discount: discountFor(plan) };
+  return { source: SOURCE.REFERRAL, referrer, note, commission: commissionFor(plan, referrer.commission_pct), discount: discountFor(plan, referrer.discount_pct) };
 }

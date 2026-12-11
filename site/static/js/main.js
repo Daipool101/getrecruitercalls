@@ -313,7 +313,7 @@
         if (j && j.ok) {
           var d = j.discount || {};
           prices(d);
-          show("✓ Code " + j.code + " from " + j.first_name + " applied: ₹" + (d.makeover || 0) + " off Profile Makeover, ₹" + (d["done-for-you"] || 0) + " off Done-For-You", "ok");
+          show("✓ Code " + j.code + " from " + j.first_name + " applied: " + (Number(j.discount_pct) > 0 ? j.discount_pct + "% off, " : "") + inrJs(d.makeover) + " off Profile Makeover, " + inrJs(d["done-for-you"]) + " off Done-For-You", "ok");
         } else { prices(null); show("We couldn’t find this code. We’ll match it by name.", "warn"); }
       });
     }
@@ -365,7 +365,8 @@
     ["referred", "paid_clients"].forEach(function (k) { dash.querySelector('[data-stat="' + k + '"]').textContent = st[k] || 0; });
     ["earned_inr", "paid_out_inr"].forEach(function (k) { dash.querySelector('[data-stat="' + k + '"]').textContent = inr(st[k]); });
     var rate = dash.querySelector("[data-stat-rate]"), pct = Number(st.rate_pct);
-    if (rate) { rate.hidden = !(pct > 0); rate.textContent = pct > 0 ? "You earn " + pct + "% of every plan your friends buy: " + inr(Math.round(5999 * pct / 100)) + " (Profile Makeover) or " + inr(Math.round(8999 * pct / 100)) + " (Done-For-You)." : ""; }
+    var fpct = Number(st.friend_discount_pct);
+    if (rate) { rate.hidden = !(pct > 0); rate.textContent = pct > 0 ? "You earn " + pct + "% of every plan your friends buy: " + inr(Math.round(5999 * pct / 100)) + " (Profile Makeover) or " + inr(Math.round(8999 * pct / 100)) + " (Done-For-You)." + (fpct > 0 ? " Your friends get " + fpct + "% off: they pay " + inr(5999 - Math.round(5999 * fpct / 100)) + " or " + inr(8999 - Math.round(8999 * fpct / 100)) + "." : "") : ""; }
     var due = dash.querySelector("[data-stat-due]");
     due.hidden = !(st.due_inr > 0);
     due.textContent = st.due_inr > 0 ? inr(st.due_inr) + " is on its way to your UPI." : "";

@@ -24,7 +24,7 @@
  *   Worker stores it (encrypted) in D1. ZOHO_REFRESH_TOKEN secret is used instead if it is set.
  *   Local tests: ZOHO_MOCK=1 (only honoured on localhost) swaps Zoho for a built-in fake at /api/__zoho_mock.
  */
-import { PLAN_PRICES, discountFor, commissionFor, ratePct, MIN_RATE_PCT, MAX_RATE_PCT } from "./referral.js";
+import { PLAN_PRICES, safeDiscount, discountPct, MAX_DISCOUNT_PCT, commissionFor, ratePct, MIN_RATE_PCT, MAX_RATE_PCT } from "./referral.js";
 import { readResume, migrateResumes } from "./resumes.js";
 
 export const PLAN_NAMES = { makeover: "Profile Makeover", "done-for-you": "Done-For-You Job Search" };
@@ -217,8 +217,9 @@ export function createPayments(deps) {
   /** Can this lead pay right now, and how much? null = no checkout for this lead. */
   // Friend's referral discount for a saved lead. Decided ONLY from what the server stored when the lead came in
   // (verified referral + plan), never from anything the browser sends at payment time.
-  // Only the fixed per-plan amount (discountFor), never an arbitrary stored number.
-  const leadDiscount = (lead) => (lead && lead.lead_source === "referral" && Number(lead.discount_inr) > 0 ? discountFor(PLAN_PRICES[lead.plan] ? lead.plan : "makeover") : 0);
+  // The amount is the one the server worked out from the partner's setting when the lead came in (standard ₹200/₹300
+  // or the partner's special %), re-checked by safeDiscount: whole rupees, at most MAX_DISCOUNT_PCT of the price.
+  const leadDiscount = (lead) => (lead && lead.lead_source === "referral" ? safeDiscount(PLAN_PRICES[lead.plan] ? lead.plan : "makeover", lead.discount_inr) : 0);
   function checkoutFor(env, url, lead) {
     const m = payMode(env, url);
     if (m === "live") return { amount: null, test: false };
@@ -357,7 +358,7 @@ export function createPayments(deps) {
   /** What the hand-off screen shows before Zoho: amount + methods (null when there's no checkout). */
   function quoteFor(env, url, email, planId, discountInr = 0) {
     const plan = PLAN_PRICES[planId] ? planId : "makeover";
-    const discount = Number(discountInr) > 0 ? discountFor(plan) : 0; // only the fixed per-plan discount, never a free amount
+    const discount = safeDiscount(plan, discountInr); // the server-stored lead discount, re-checked (never a browser value)
     const co = checkoutFor(env, url, { email, plan, lead_source: discount ? "referral" : "organic", discount_inr: discount });
     if (!co) return null;
     return { amount: co.test ? co.amount : PLAN_PRICES[plan] - discount, list_price: PLAN_PRICES[plan], discount, methods: shownMethods(env), test: co.test };
@@ -762,7 +763,7 @@ export function createPayments(deps) {
     }
     // Referral partners: list with totals, set a partner's rate (e.g. 30% for an influencer), mark their due amount as paid.
     if (path === "/partners" && request.method === "GET") {
-      const rows = await env.DB.prepare(`SELECT r.id, r.created_at, r.code, r.name, r.phone, r.upi_phone, r.email, r.commission_pct,
+      const rows = await env.DB.prepare(`SELECT r.id, r.created_at, r.code, r.name, r.phone, r.upi_phone, r.email, r.commission_pct, r.discount_pct,
           COUNT(l.id) AS referred,
           COALESCE(SUM(CASE WHEN l.commission_status IN ('earned','paid') THEN 1 ELSE 0 END), 0) AS paid_clients,
           COALESCE(SUM(CASE WHEN l.commission_status = 'earned' THEN l.commission_inr ELSE 0 END), 0) AS due_inr,
@@ -770,8 +771,8 @@ export function createPayments(deps) {
           COALESCE(SUM(CASE WHEN l.commission_status = 'pending' THEN l.commission_inr ELSE 0 END), 0) AS potential_inr
         FROM referrers r LEFT JOIN leads l ON l.referrer_id = r.id AND l.lead_source = 'referral'
         GROUP BY r.id ORDER BY r.id DESC LIMIT 1000`).all();
-      return json({ ok: true, min_pct: MIN_RATE_PCT, max_pct: MAX_RATE_PCT,
-        partners: (rows.results || []).map((p) => ({ ...p, commission_pct: ratePct(p.commission_pct) })) });
+      return json({ ok: true, min_pct: MIN_RATE_PCT, max_pct: MAX_RATE_PCT, max_discount_pct: MAX_DISCOUNT_PCT,
+        partners: (rows.results || []).map((p) => ({ ...p, commission_pct: ratePct(p.commission_pct), discount_pct: discountPct(p.discount_pct) })) });
     }
     if (path === "/partner-rate" && request.method === "POST") {
       const id = Number(input.referrer_id), pct = Number(input.pct);
@@ -791,6 +792,20 @@ export function createPayments(deps) {
       const moved = res.slice(1).reduce((n, r) => n + ((r.meta && r.meta.changes) || 0), 0);
       console.log(`partner rate: ${p.code} ${ratePct(p.commission_pct)}% -> ${pct}% by ${who} (${moved} unpaid referrals updated)`);
       return json({ ok: true, referrer_id: id, pct, pending_updated: moved });
+    }
+    // Friend discount for one partner (e.g. 30% for an influencer). 0 = standard ₹200 / ₹300. Counts for NEW form
+    // submissions only: a friend who already submitted keeps the price they were shown.
+    if (path === "/partner-discount" && request.method === "POST") {
+      const id = Number(input.referrer_id), pct = Number(input.pct);
+      if (!Number.isInteger(id) || id <= 0) return json({ ok: false, error: "Unknown partner." }, 422);
+      if (typeof input.pct !== "number" || !Number.isInteger(pct) || pct < 0 || pct > MAX_DISCOUNT_PCT) {
+        return json({ ok: false, error: `Friend discount must be a whole number from 0 to ${MAX_DISCOUNT_PCT} (0 = standard ₹200 / ₹300).` }, 422);
+      }
+      const p = await env.DB.prepare("SELECT id, code, discount_pct FROM referrers WHERE id = ?1").bind(id).first();
+      if (!p) return json({ ok: false, error: "Partner not found." }, 404);
+      await env.DB.prepare("UPDATE referrers SET discount_pct = ?2 WHERE id = ?1").bind(id, pct).run();
+      console.log(`partner discount: ${p.code} ${discountPct(p.discount_pct)}% -> ${pct}% by ${who}`);
+      return json({ ok: true, referrer_id: id, pct });
     }
     if (path === "/partner-paid" && request.method === "POST") {
       const id = Number(input.referrer_id);

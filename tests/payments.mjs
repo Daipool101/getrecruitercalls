@@ -245,7 +245,7 @@ console.log("Referral discount");
   const tamper = await newLead({ name: "Discount Tamper", referral: pr.code, plan: "makeover", email: "disc.tamper@example.com" });
   sqlLocal(`UPDATE leads SET discount_inr = 5000 WHERE id = ${tamper.id}`);
   const pt = await payThrough(tamper.pay_url, "success");
-  ok(zohoAmount(pt) === 5799, "even a wrong number stored in the database can only give the fixed ₹200 (charged ₹5,799)");
+  ok(zohoAmount(pt) === 5999, "a wrong number stored in the database (more than 50% off) is refused: full ₹5,999 charged (got ₹" + zohoAmount(pt) + ")");
 
   const old = await newLead({ name: "Discount Oldlead", referral: pr.code, plan: "makeover", email: "disc.old@example.com" });
   sqlLocal(`UPDATE leads SET discount_inr = 0 WHERE id = ${old.id}`); // a referral lead saved before discounts existed
@@ -608,6 +608,109 @@ console.log("Admin email-code sign-in");
   const codesInDb = sqlLocal("SELECT v FROM app_kv WHERE k LIKE 'admin_code:%'").map((x) => x.v).join(" ");
   ok(!/"\d{6}"|:\s*\d{6}\b/.test(codesInDb), "codes are stored only as a fingerprint, never as the code itself");
   clearLimits();
+}
+
+// ---------- 11f. Influencer friend discount (30% off for the friend, 11 Dec 2026) ----------
+console.log("Influencer friend discount (30% off)");
+{
+  const signUp = async (name) => {
+    const ph = phone(), email = name.toLowerCase().replace(/\s+/g, ".") + "@example.com";
+    const j = await (await fetch(BASE + "/api/referrer", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ name, phone: ph, upi_phone: ph, email, upi_same: "on" }) })).json();
+    return { ...j, phone: ph, email };
+  };
+  const leadRow = (id) => sqlLocal("SELECT discount_inr, commission_inr, commission_status, paid_amount, lead_source FROM leads WHERE id = " + Number(id))[0] || {};
+  const partnerRow = async (code) => ((await admin("partners")).partners || []).find((x) => x.code === code);
+  const setDisc = (id, pct) => admin("partner-discount", { referrer_id: id, pct });
+  const zohoAmount = (p) => JSON.parse(sqlLocal(`SELECT body FROM zoho_mock WHERE access_key = '${p.checkout.split("/hostedcheckout/")[1]}'`)[0].body).amount;
+  const lookup = async (code) => (await get("/api/ref?code=" + encodeURIComponent(code))).json();
+  const statsOf = async (who) => (await fetch(BASE + "/api/referrer/stats", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Origin: ORIGIN }, body: JSON.stringify({ phone: who.phone, email: who.email }) })).json();
+
+  const inf = await signUp("Insta Star");
+  const other = await signUp("Plain Partner");
+  let p = await partnerRow(inf.code);
+  ok(p && p.discount_pct === 0, "new partner: friend discount 0 = standard");
+  let lk = await lookup(inf.code);
+  ok(lk.ok && lk.discount_pct === 0 && lk.discount.makeover === 200 && lk.discount["done-for-you"] === 300, "before the change the code gives the standard ₹200 / ₹300 off");
+
+  const early = await newLead({ name: "Early Fan", referral: inf.code, plan: "makeover", email: "early.fan@example.com" });
+  ok(early.discount === 200 && early.pay.amount === 5799, "friend who submitted BEFORE the change: ₹200 off (₹5,799)");
+
+  const s30 = await setDisc(p.id, 30);
+  ok(s30.ok && s30.pct === 30, "admin sets the influencer's friend discount to 30%");
+  ok((await admin("partner-rate", { referrer_id: p.id, pct: 30 })).ok, "admin also sets the influencer's commission to 30% (separate setting)");
+  p = await partnerRow(inf.code);
+  ok(p.discount_pct === 30 && p.commission_pct === 30, "admin list shows friend discount 30% and rate 30%");
+
+  lk = await lookup(inf.code.toLowerCase());
+  ok(lk.ok && lk.discount_pct === 30 && lk.discount.makeover === 1800 && lk.discount["done-for-you"] === 2700, "code lookup (small letters too): 30% = ₹1,800 / ₹2,700 off");
+  ok(!JSON.stringify(lk).includes(inf.phone) && !JSON.stringify(lk).includes(inf.email) && !("commission_pct" in lk), "public lookup shows no phone, email or commission");
+
+  const tm = Date.now() - 500;
+  const m = await newLead({ name: "Fan Makeover", referral: inf.code, plan: "makeover", email: "fan.makeover@example.com" });
+  ok(m.source === "referral" && m.discount === 1800, "Profile Makeover with the code: ₹1,800 off");
+  ok(m.pay && m.pay.amount === 4199 && m.pay.list_price === 5999 && m.pay.discount === 1800, "hand-off screen: ₹4,199 (was ₹5,999)");
+  const pm = await payThrough(m.pay_url, "success");
+  ok(zohoAmount(pm) === 4199, "Zoho is asked to charge ₹4,199 (got " + zohoAmount(pm) + ")");
+  ok(pm.final.includes("/welcome/"), "₹4,199 payment succeeds");
+  let d = leadRow(m.id);
+  ok(d.discount_inr === 1800 && d.paid_amount === 4199 && d.commission_status === "earned" && d.commission_inr === 1800, "database: ₹1,800 off, paid ₹4,199, influencer earns ₹1,800 (30% of full price)");
+  await new Promise((r) => setTimeout(r, 1500));
+  const mail = emailsSince(tm).find((x) => x.subject.includes("Fan Makeover"));
+  ok(mail && /₹1,800 off: client pays ₹4,199 instead of ₹5,999/.test(mail.raw), "lead email: ₹1,800 off, client pays ₹4,199 instead of ₹5,999");
+
+  const f = await newLead({ name: "Fan Dfy", referral: inf.code, plan: "done-for-you", email: "fan.dfy@example.com" });
+  ok(f.discount === 2700 && f.pay.amount === 6299 && f.pay.list_price === 8999, "Done-For-You with the code: ₹2,700 off → ₹6,299");
+  const pf = await payThrough(f.pay_url, "success");
+  d = leadRow(f.id);
+  ok(zohoAmount(pf) === 6299 && d.paid_amount === 6299 && d.commission_inr === 2700, "Zoho charges ₹6,299; influencer earns ₹2,700");
+
+  const dup = await newLead({ name: "Fan Dfy", referral: inf.code, plan: "done-for-you", email: "fan.dfy2@example.com", phone: phone() });
+  ok(dup.pay.amount === 6299, "another friend, same plan: also ₹6,299");
+
+  const byName = await newLead({ name: "Name Fan", referral: "Insta Star", plan: "makeover", email: "name.fan@example.com" });
+  ok(byName.source === "referral" && byName.discount === 1800 && byName.pay.amount === 4199, "friend types the influencer's full name: still 30% off");
+  const self = await newLead({ name: "Insta Star", phone: inf.phone, referral: inf.code, plan: "makeover", email: "insta.self@example.com" });
+  ok(self.source === "self-referral" && !self.discount && self.pay.amount === 5999, "influencer using their own code: no discount");
+  const none = await newLead({ name: "No Code Fan", plan: "makeover", email: "nocode.fan@example.com" });
+  ok(!none.discount && none.pay.amount === 5999, "no code: full ₹5,999");
+  const otherLead = await newLead({ name: "Other Fan", referral: other.code, plan: "done-for-you", email: "other.fan@example.com" });
+  ok(otherLead.discount === 300 && otherLead.pay.amount === 8699, "a normal partner's code is untouched: ₹300 off (₹8,699)");
+  ok((await lookup(other.code)).discount_pct === 0, "normal partner's lookup still standard");
+
+  const ep = await payThrough(early.pay_url, "success");
+  ok(zohoAmount(ep) === 5799, "friend who submitted before the change still pays what they were shown (₹5,799)");
+
+  // Safety: a stored discount above 50% of the price (never written by the server) is ignored → full price.
+  const t = await newLead({ name: "Tamper Fan", referral: inf.code, plan: "makeover", email: "tamper.fan@example.com" });
+  sqlLocal("UPDATE leads SET discount_inr = 5000 WHERE id = " + Number(t.id));
+  const pt = await payThrough(t.pay_url, "failure");
+  ok(zohoAmount(pt) === 5999, "a stored discount above 50% is refused: Zoho charges full ₹5,999 (got " + zohoAmount(pt) + ")");
+  sqlLocal("UPDATE leads SET discount_inr = 1800 WHERE id = " + Number(t.id));
+  const t2 = await newLead({ name: "Tamper Two", referral: inf.code, plan: "makeover", email: "tamper.two@example.com", discount_inr: "5900", discount: "5900", amount: "1" });
+  ok(t2.discount === 1800 && t2.pay.amount === 4199, "extra discount / amount fields sent by a browser are ignored (still ₹4,199)");
+
+  const st = await statsOf(inf);
+  ok(st.ok && st.stats.friend_discount_pct === 30 && st.stats.rate_pct === 30, "influencer's own dashboard: friends get 30% off, earns 30%");
+  ok((await statsOf(other)).stats.friend_discount_pct === 0, "normal partner's dashboard: standard discount");
+
+  for (const [bad, why] of [[51, "above 50"], [-1, "negative"], [30.5, "decimal"], ["30", "text"], [null, "empty"], [undefined, "missing"], [1e9, "huge"]]) {
+    ok(!(await setDisc(p.id, bad)).ok, "friend discount " + JSON.stringify(bad) + " (" + why + ") is refused");
+  }
+  ok((await partnerRow(inf.code)).discount_pct === 30, "refused attempts left it at 30%");
+  ok(!(await setDisc(999999, 30)).ok && !(await setDisc(0, 30)).ok && !(await setDisc("abc", 30)).ok, "unknown / invalid partner id is refused");
+  const csrf = await get("/api/admin/partner-discount", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: JSON.stringify({ referrer_id: p.id, pct: 50 }) });
+  ok(csrf.status === 403, "discount change from another website is blocked (" + csrf.status + ")");
+  const anon = await get("/api/admin/partner-discount", { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, "X-Test-Real-Login": "1" }, body: JSON.stringify({ referrer_id: p.id, pct: 50 }) });
+  ok(anon.status === 403 && (await partnerRow(inf.code)).discount_pct === 30, "not signed in: refused (" + anon.status + "), still 30%");
+  ok((await get("/api/admin/partner-discount")).status >= 400, "opening the discount address directly changes nothing");
+
+  ok((await setDisc(p.id, 50)).ok && (await lookup(inf.code)).discount.makeover === 3000, "limit 50% accepted (₹3,000 off)");
+  const back = await setDisc(p.id, 0);
+  ok(back.ok && (await lookup(inf.code)).discount_pct === 0, "set back to 0: standard again");
+  const after0 = await newLead({ name: "After Zero", referral: inf.code, plan: "makeover", email: "after.zero@example.com" });
+  ok(after0.discount === 200 && after0.pay.amount === 5799, "new friend after setting 0: ₹200 off (₹5,799)");
+  await admin("partner-rate", { referrer_id: p.id, pct: 20 });
 }
 
 // ---------- 12. Misc ----------

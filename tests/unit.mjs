@@ -320,3 +320,39 @@ test("partner rate: anything invalid falls back to 20%", () => {
   for (const v of [undefined, null, "", 4, 51, 30.5, -5, NaN, Infinity]) assert.equal(ratePct(v), 20, String(v));
   for (const v of [5, 20, 30, 50]) assert.equal(ratePct(v), v);
 });
+
+/* ---------------- Influencer friend discount % (11 Dec 2026) ---------------- */
+import { discountPct, discountsFor, safeDiscount, MAX_DISCOUNT_PCT } from "../src/referral.js";
+test("friend discount %: 30% = ₹1,800 / ₹2,700 off (friend pays ₹4,199 / ₹6,299); 0 = standard ₹200 / ₹300", () => {
+  assert.equal(discountFor("makeover", 30), 1800);
+  assert.equal(discountFor("done-for-you", 30), 2700);
+  assert.equal(5999 - discountFor("makeover", 30), 4199);
+  assert.equal(8999 - discountFor("done-for-you", 30), 6299);
+  assert.deepEqual(discountsFor(0), { makeover: 200, "done-for-you": 300 });
+  assert.deepEqual(discountsFor(30), { makeover: 1800, "done-for-you": 2700 });
+  assert.equal(discountFor("unknown", 30), 0);
+});
+test("friend discount %: anything invalid means standard (0)", () => {
+  assert.equal(MAX_DISCOUNT_PCT, 50);
+  for (const v of [undefined, null, "", 0, -5, 51, 30.5, NaN, Infinity, "abc"]) assert.equal(discountPct(v), 0, String(v));
+  for (const v of [1, 30, 50]) assert.equal(discountPct(v), v);
+  assert.equal(discountFor("makeover", 99), 200);
+});
+test("safeDiscount: only whole rupees from ₹1 up to 50% of the plan price", () => {
+  assert.equal(safeDiscount("makeover", 200), 200);
+  assert.equal(safeDiscount("makeover", 1800), 1800);
+  assert.equal(safeDiscount("makeover", 3000), 3000);
+  assert.equal(safeDiscount("makeover", 3001), 0);
+  assert.equal(safeDiscount("done-for-you", 2700), 2700);
+  for (const v of [0, -200, 200.5, "abc", null, undefined, 1e9]) assert.equal(safeDiscount("makeover", v), 0, String(v));
+  assert.equal(safeDiscount("unknown", 200), 0);
+});
+test("classifyReferral uses the partner's friend discount %; self / unverified never get one", () => {
+  const star = { id: 9, code: "INS234", name: "Insta Star", phone: "9800000009", discount_pct: 30, commission_pct: 30 };
+  const r = classifyReferral({ input: "INS234", byCode: star, leadPhone: "9876543210", plan: "makeover" });
+  assert.equal(r.discount, 1800);
+  assert.equal(r.commission, 1800);
+  assert.equal(classifyReferral({ input: "Insta Star", byName: [star], leadPhone: "9876543210", plan: "done-for-you" }).discount, 2700);
+  assert.equal(classifyReferral({ input: "INS234", byCode: star, leadPhone: "9800000009", plan: "makeover" }).discount, undefined);
+  assert.equal(classifyReferral({ input: "ZZZ999", leadPhone: "9876543210", plan: "makeover" }).discount, undefined);
+});

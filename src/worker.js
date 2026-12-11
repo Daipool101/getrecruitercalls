@@ -21,7 +21,7 @@
  */
 import { EmailMessage } from "cloudflare:email";
 import {
-  SOURCE, SOURCE_LABEL, REFERRAL_RATE, REFERRAL_DISCOUNT, PLAN_PRICES, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr, ratePct,
+  SOURCE, SOURCE_LABEL, REFERRAL_RATE, PLAN_PRICES, discountsFor, discountPct, normalizeCode, referralCode, cleanReferralInput, localMobile, classifyReferral, inr, ratePct,
 } from "./referral.js";
 import { createPayments } from "./payments.js";
 import { storeResume, migrateResumes } from "./resumes.js";
@@ -259,13 +259,13 @@ async function resolveReferral(env, lead) {
     try {
       const code = normalizeCode(input);
       if (code) {
-        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct FROM referrers WHERE code = ?1").bind(code).first();
+        byCode = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct FROM referrers WHERE code = ?1").bind(code).first();
         const base = code.replace(/\d+$/, "");
         const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrers WHERE code_base = ?1").bind(base).first();
         sameBaseCount = row ? row.n : 0;
       }
       if (!byCode) {
-        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
+        const r = await env.DB.prepare("SELECT id, code, name, phone, upi_phone, commission_pct, discount_pct FROM referrers WHERE lower(name) = lower(?1) LIMIT 5").bind(input).all();
         byName = (r && r.results) || [];
       }
     } catch (err) {
@@ -290,9 +290,10 @@ async function handleRefLookup(url, env) {
   if (!code) return json({ ok: false }, 404);
   try {
     await ensureSchema(env);
-    const r = await env.DB.prepare("SELECT code, name FROM referrers WHERE code = ?1").bind(code).first();
+    const r = await env.DB.prepare("SELECT code, name, discount_pct FROM referrers WHERE code = ?1").bind(code).first();
     if (!r) return json({ ok: false }, 404);
-    return json({ ok: true, code: r.code, first_name: String(r.name).split(" ")[0], discount: REFERRAL_DISCOUNT });
+    const pct = discountPct(r.discount_pct); // 0 = standard ₹200 / ₹300
+    return json({ ok: true, code: r.code, first_name: String(r.name).split(" ")[0], discount: discountsFor(pct), discount_pct: pct });
   } catch (err) {
     console.error("ref lookup failed", err);
     return json({ ok: false }, 500);
@@ -448,11 +449,11 @@ async function handlePartnerStats(request, env) {
   const email = clean(data.email, MAX.email).toLowerCase();
   if (!phone || !EMAIL_RE.test(email)) return json({ ok: false, error: "Enter the mobile number and email you joined with." }, 422);
   await ensureSchema(env);
-  const r = await env.DB.prepare("SELECT id, code, name, email, commission_pct FROM referrers WHERE phone = ?1").bind(phone).first();
+  const r = await env.DB.prepare("SELECT id, code, name, email, commission_pct, discount_pct FROM referrers WHERE phone = ?1").bind(phone).first();
   if (!r || String(r.email).toLowerCase() !== email) {
     return json({ ok: false, error: "No partner found with this mobile and email. Check both, or join below." }, 404);
   }
-  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), rate_pct: ratePct(r.commission_pct), stats: { ...(await partnerStats(env, r.id)), rate_pct: ratePct(r.commission_pct) } });
+  return json({ ok: true, code: r.code, name: r.name, link: shareLink(env, r.code), rate_pct: ratePct(r.commission_pct), stats: { ...(await partnerStats(env, r.id)), rate_pct: ratePct(r.commission_pct), friend_discount_pct: discountPct(r.discount_pct) } });
 }
 
 // All inboxes that get lead / partner emails: NOTIFY_TO plus NOTIFY_CC (both may be comma-separated), de-duplicated.
@@ -541,7 +542,7 @@ async function ensureSchema(env) {
   try {
     await env.DB.batch([
       env.DB.prepare("SELECT phone_local, commission_status, discount_inr FROM leads LIMIT 1"),
-      env.DB.prepare("SELECT id, commission_pct FROM referrers LIMIT 1"),
+      env.DB.prepare("SELECT id, commission_pct, discount_pct FROM referrers LIMIT 1"),
     ]);
     schemaReady = true;
     return;
@@ -579,6 +580,8 @@ async function ensureSchema(env) {
     }
     // Per-partner commission rate (migrations/0007, 9 Dec 2026). Default 20; owner sets e.g. 30 for an influencer on /admin/.
     try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN commission_pct INTEGER NOT NULL DEFAULT 20").run(); } catch {}
+    // Per-partner friend discount % (migrations/0008, 11 Dec 2026). 0 = standard ₹200 / ₹300.
+    try { await env.DB.prepare("ALTER TABLE referrers ADD COLUMN discount_pct INTEGER NOT NULL DEFAULT 0").run(); } catch {}
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone_local, created_at)").run();
     schemaReady = true;
   } catch (err) {

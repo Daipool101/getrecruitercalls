@@ -152,18 +152,20 @@
     if (out) out.addEventListener("click", function () { lpost("logout", {}).then(function () { location.reload(); }); });
 
     // Referral partners: rate (default 20%, e.g. 30% for an influencer) + "mark as paid".
-    var plist = $("[data-partners-list]"), pmeta = $("[data-partners-meta]"), psearch = $("[data-partners-search]"), partners = [], limits = { min: 5, max: 50 };
+    var plist = $("[data-partners-list]"), pmeta = $("[data-partners-meta]"), psearch = $("[data-partners-search]"), partners = [], limits = { min: 5, max: 50, maxDisc: 50 };
     var rupees = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
     var renderPartners = function () {
       var q = (psearch.value || "").trim().toLowerCase();
       var rows = partners.filter(function (p) { return !q || [p.name, p.code, p.phone, p.upi_phone].join(" ").toLowerCase().indexOf(q) >= 0; });
       plist.innerHTML = rows.map(function (p) {
-        var special = Number(p.commission_pct) !== 20;
-        return '<div class="card admin-card partner-card"><h3>' + esc(p.name) + ' <small>' + esc(p.code) + '</small> <span class="rate-badge' + (special ? " rate-special" : "") + '">' + esc(p.commission_pct) + '%</span></h3>' +
+        var special = Number(p.commission_pct) !== 20, disc = Number(p.discount_pct) || 0;
+        return '<div class="card admin-card partner-card"><h3>' + esc(p.name) + ' <small>' + esc(p.code) + '</small> <span class="rate-badge' + (special ? " rate-special" : "") + '">' + esc(p.commission_pct) + '%</span>' + (disc ? ' <span class="rate-badge rate-special">Friends ' + disc + '% off</span>' : '') + '</h3>' +
           "<p>📞 " + esc(p.phone) + " · UPI " + esc(p.upi_phone) + " · ✉️ " + esc(p.email) + " · joined " + esc(String(p.created_at || "").slice(0, 10)) + "</p>" +
           "<p>Referred <b>" + esc(p.referred) + "</b> · Paid <b>" + esc(p.paid_clients) + "</b> · <b>Due now " + rupees(p.due_inr) + "</b> · Paid out " + rupees(p.paid_out_inr) + " · Waiting (not paid yet) " + rupees(p.potential_inr) + "</p>" +
           '<p class="admin-actions"><label class="rate-field">Rate <input type="number" inputmode="numeric" min="' + limits.min + '" max="' + limits.max + '" step="1" value="' + esc(p.commission_pct) + '" data-rate="' + p.id + '"> %</label>' +
           '<button class="btn btn-sm btn-dark" data-pact="rate" data-id="' + p.id + '">Save rate</button>' +
+          '<label class="rate-field">Friend discount <input type="number" inputmode="numeric" min="0" max="' + limits.maxDisc + '" step="1" value="' + disc + '" data-disc="' + p.id + '"> %</label>' +
+          '<button class="btn btn-sm btn-dark" data-pact="disc" data-id="' + p.id + '">Save discount</button>' +
           (Number(p.due_inr) > 0 ? '<button class="btn btn-sm btn-outline" data-pact="paid" data-id="' + p.id + '" data-due="' + esc(p.due_inr) + '" data-name="' + esc(p.name) + '">Mark ' + rupees(p.due_inr) + " as paid</button>" : "") +
           '</p><p class="note-small" data-pmsg="' + p.id + '" role="status"></p></div>';
       }).join("") || (partners.length ? "<p>No partner matches your search.</p>" : "<p>No referral partners yet.</p>");
@@ -171,9 +173,10 @@
     var loadPartners = function () {
       getJSON("/api/admin/partners").then(function (j) {
         if (!j.ok) { pmeta.textContent = j.error || "Could not load partners."; return; }
-        partners = j.partners || []; limits = { min: j.min_pct || 5, max: j.max_pct || 50 };
+        partners = j.partners || []; limits = { min: j.min_pct || 5, max: j.max_pct || 50, maxDisc: j.max_discount_pct || 50 };
         var special = partners.filter(function (p) { return Number(p.commission_pct) !== 20; }).length;
-        pmeta.textContent = partners.length + " partner(s)" + (special ? " · " + special + " on a special rate" : "");
+        var discs = partners.filter(function (p) { return Number(p.discount_pct) > 0; }).length;
+        pmeta.textContent = partners.length + " partner(s)" + (special ? " · " + special + " on a special rate" : "") + (discs ? " · " + discs + " with a special friend discount" : "");
         renderPartners();
       }).catch(function () { pmeta.textContent = "Network error."; });
     };
@@ -192,6 +195,17 @@
             if (!j.ok) return say(j.error || "Could not save.", true);
             loadPartners();
             setTimeout(function () { var m = plist.querySelector('[data-pmsg="' + id + '"]'); if (m) { m.textContent = "Saved: " + pct + "% from now" + (j.pending_updated ? " (" + j.pending_updated + " unpaid referral(s) updated)" : "") + "."; m.style.color = "#1A7F4B"; } }, 400);
+          }).catch(function () { b.disabled = false; say("Network error.", true); });
+        }
+        if (b.getAttribute("data-pact") === "disc") {
+          var draw = plist.querySelector('[data-disc="' + id + '"]').value.trim(), dpct = Number(draw);
+          if (!/^\d+$/.test(draw) || dpct > limits.maxDisc) return say("Friend discount: enter a whole number from 0 to " + limits.maxDisc + " (0 = standard ₹200 / ₹300 off).", true);
+          b.disabled = true;
+          return post("partner-discount", { referrer_id: id, pct: dpct }).then(function (j) {
+            b.disabled = false;
+            if (!j.ok) return say(j.error || "Could not save.", true);
+            loadPartners();
+            setTimeout(function () { var m = plist.querySelector('[data-pmsg="' + id + '"]'); if (m) { m.textContent = "Saved: " + (dpct ? "friends get " + dpct + "% off (" + rupees(Math.round(5999 * dpct / 100)) + " / " + rupees(Math.round(8999 * dpct / 100)) + " off)" : "standard ₹200 / ₹300 off") + " on new sign-ups from now."; m.style.color = "#1A7F4B"; } }, 400);
           }).catch(function () { b.disabled = false; say("Network error.", true); });
         }
         if (b.getAttribute("data-pact") === "paid") {
